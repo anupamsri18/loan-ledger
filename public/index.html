@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Loan Ledger</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<header><div class="header-inner"><h1>Loan Ledger</h1><p>Local loan &amp; interest tracker</p></div></header>
+<main>
+
+
+<div class="app-container">
+  <h2>Loan Details</h2>
+  
+  <div id="edit-banner">Editing Details for <span id="editing-loan-id"></span></div>
+  
+  <div class="form-grid">
+  <div class="form-group">
+    <label for="name">Borrower Name</label>
+    <input type="text" id="name" placeholder="Enter full name" required>
+  </div>
+
+
+  <div class="form-group">
+    <label for="mobile">Mobile Number</label>
+    <input type="tel" id="mobile" placeholder="10-digit mobile number" pattern="[0-9]{10}" maxlength="10" required>
+  </div>
+
+
+  <div class="form-group">
+    <label for="amount">Initial Principal (₹)</label>
+    <input type="number" id="amount" placeholder="e.g. 300000" min="0" inputmode="numeric" required>
+  </div>
+
+
+  <div class="form-group">
+    <label for="startDate">Loan Start Date</label>
+    <input type="date" id="startDate" required>
+  </div>
+
+
+  <div class="row-group form-rate">
+    <div class="form-group">
+      <label for="rate">Interest Rate</label>
+      <input type="number" id="rate" placeholder="e.g. 4" min="0" step="0.1" inputmode="decimal" required>
+    </div>
+    <div class="form-group">
+      <label for="rateType">Per</label>
+      <select id="rateType">
+        <option value="month">Month</option>
+        <option value="year">Year</option>
+      </select>
+    </div>
+  </div>
+
+
+  </div>
+  <div class="form-actions">
+    <button id="saveBtn" class="calculate-btn" onclick="createOrUpdateLoan()">Create New Loan</button>
+    <button id="cancelBtn" class="cancel-btn" onclick="cancelEdit()" style="display:none;">Cancel</button>
+  </div>
+</div>
+
+
+<div id="history-section">
+  <div class="section-header-row">
+    <h3>Active Loans</h3>
+    <div style="display:flex; gap:0.5rem;">
+        <input type="file" id="importCsv" accept=".csv" style="display:none;" onchange="handleImport(event)">
+        <button class="btn-import" onclick="document.getElementById('importCsv').click()">Import CSV</button>
+        <button class="btn-export" onclick="exportCSV()">Export CSV</button>
+    </div>
+  </div>
+  
+  <input type="text" id="searchFilter" class="search-bar" placeholder="🔍 Search by Borrower Name or Mobile..." onkeyup="loadHistory()">
+  
+  <div id="history-list"></div>
+</div>
+
+
+</main>
+
+<!-- Add Payment Modal -->
+<div id="paymentModal" class="modal-overlay">
+  <div class="modal-content">
+    <h3 style="margin-top:0; color:var(--primary); margin-bottom:1.5rem;">Record Payment</h3>
+    <p style="margin-top:-1rem; font-size:0.85rem; color:var(--text-muted); font-weight:600;" id="pay-borrower-name"></p>
+    
+    <div class="form-group">
+      <label>Date of Payment</label>
+      <input type="date" id="pay-date" required>
+    </div>
+    <div class="row-group">
+      <div class="form-group">
+        <label>Interest Paid (₹)</label>
+        <input type="number" id="pay-int" value="0" min="0" inputmode="numeric">
+      </div>
+      <div class="form-group">
+        <label>Principal Paid (₹)</label>
+        <input type="number" id="pay-prin" value="0" min="0" inputmode="numeric">
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Note / Month (Optional)</label>
+      <input type="text" id="pay-note" placeholder="e.g. Sept Interest or Final Settlement">
+    </div>
+    <div class="form-actions">
+       <button class="calculate-btn" style="background-color:var(--success)" onclick="savePayment()">Save Payment</button>
+       <button class="cancel-btn" onclick="closeModal('paymentModal')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- Ledger Modal -->
+<div id="ledgerModal" class="modal-overlay">
+  <div class="modal-content">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+       <h3 style="margin:0; color:var(--primary);">Loan Ledger</h3>
+       <button onclick="closeModal('ledgerModal')" style="background:none; border:none; font-size:1.5rem; cursor:pointer;">&times;</button>
+    </div>
+    <p style="margin-top:-0.5rem; font-size:0.85rem; color:var(--text-muted); font-weight:600;" id="ledg-borrower-name"></p>
+    
+    <div class="history-grid">
+       <div class="grid-item">
+           <span class="grid-label">Initial Principal</span>
+           <span class="grid-value" id="ledg-init-prin"></span>
+       </div>
+       <div class="grid-item">
+           <span class="grid-label">Current Balance</span>
+           <span class="grid-value" id="ledg-curr-prin" style="color:var(--primary)"></span>
+       </div>
+       <div class="grid-item">
+           <span class="grid-label">Total Accrued Interest</span>
+           <span class="grid-value" id="ledg-accrued"></span>
+       </div>
+       <div class="grid-item">
+           <span class="grid-label">Total Interest Paid</span>
+           <span class="grid-value" id="ledg-paid"></span>
+       </div>
+    </div>
+
+
+    <div style="background-color:var(--danger-bg); padding:1rem; border-radius:12px; margin-bottom:1.5rem; display:flex; justify-content:space-between; align-items:center;">
+       <span style="font-weight:bold; color:var(--danger-text)">Interest Pending (As of Today):</span>
+       <span style="font-weight:900; font-size:1.2rem; color:var(--danger-text)" id="ledg-due"></span>
+    </div>
+
+
+    <h4 style="margin:0 0 0.5rem 0;">Transaction History</h4>
+    <div id="ledg-transactions" class="txn-list"></div>
+    
+  </div>
+</div>
+
+
+<script src="./app.js"></script>
+</body>
+</html>
