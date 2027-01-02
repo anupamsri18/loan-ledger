@@ -2,6 +2,7 @@
 'use strict';
 let currentEditingId = null;
 let activePaymentLoanId = null;
+let currentEditingPaymentId = null;
 let currentEditingPersonId = null;
 let state = {persons:[], loans:[], payments:[], meta:[]};
 let database = null; // old local database, only for explicit migration
@@ -11,7 +12,9 @@ let recoveryToken = null;
 const auth = () => window.LoanAuth;
 const isStaff = () => auth().staff(account);
 const isAdmin = () => auth().role(account,"admin");
-const writer = () => isStaff()||auth().role(account,"lender");
+const canManagePerson = id => isAdmin()||(auth().role(account,"manager")&&(account?.managedBorrowers||[]).includes(id));
+const writer = () => isStaff()||auth().role(account,"lender")||auth().role(account,"borrower");
+const loanWriter = () => isStaff()||auth().role(account,"lender");
 const onlineWriter = () => writer()&&!auth().offline&&navigator.onLine;
 let busy = false;
 const LEGACY_LENDER_ID = 'legacy-lender-unassigned';
@@ -338,7 +341,7 @@ function setBusy(value) {
   busy=value;
   el('saveBtn').disabled=value||!onlineWriter();
   el('person-save').disabled=value||!onlineWriter();
-  el('import-btn').disabled=value||!isStaff()||auth().offline||!navigator.onLine;
+  el('import-btn').disabled=value||!isAdmin()||auth().offline||!navigator.onLine;
   el('export-btn').disabled=value||!account?.active||auth().offline;
 }
 function clearLedger(){
@@ -352,14 +355,16 @@ function clearLedger(){
 function accountView(){
   el('auth-panel').hidden=true;el('account-panel').hidden=false;
   el('account-email').textContent=account.email;
-  el('account-roles').textContent=account.active?account.roles.join(' · ').toUpperCase():'PENDING APPROVAL';
-  el('account-status').textContent=account.active?(auth().offline?'Offline — cached records only. Reconnect to make changes.':'Connected · PostgreSQL is the source of truth.'):'Your account is registered. Ask an administrator to approve it and link your person record.';
+  const assignedRoles=account.roles.map(role=>role.toUpperCase()).join(' · ');
+  el('account-roles').textContent=account.active?(assignedRoles||'ACTIVE'):'PENDING APPROVAL'+(assignedRoles?' · '+assignedRoles+' ASSIGNED':'');
+  el('account-status').textContent=account.active?(auth().offline?'Offline — cached records only. Reconnect to make changes.':'Connected · PostgreSQL is the source of truth.'):
+    assignedRoles?'Your roles are assigned, but Supabase still marks this account inactive. Ask an administrator to enable Active in User Management.':'Your account is registered. Ask an administrator to approve it and assign the needed roles.';
   el('ledger-panel').hidden=!account.active;
   el('admin-panel').hidden=!isAdmin()||auth().offline;
-  el('person-form').hidden=!writer()||auth().offline;
-  el('loan-form').hidden=!writer()||auth().offline;
-  el('legacy-copy').hidden=!isStaff()||auth().offline;
-  el('legacy-export').hidden=!isStaff()||auth().offline;
+  el('person-form').hidden=(!isAdmin()&&!auth().role(account,'lender'))||auth().offline;
+  el('loan-form').hidden=!loanWriter()||auth().offline;
+  el('legacy-copy').hidden=!isAdmin()||auth().offline;
+  el('legacy-export').hidden=!isAdmin()||auth().offline;
   renderAll();setBusy(false);
 }
 async function loadCloud(){
@@ -427,16 +432,17 @@ function renderPeople() {
     const row=node('div','person-row');
     const details=node('div','person-detail');
     details.append(node('strong','',p.name),node('span','muted',p.mobile||'No mobile number'));
-    details.append(node('span','person-balance',`Outstanding lent ${formatCurrency(sums.lent)} (${sums.lendingCount} loans) · Outstanding borrowed ${formatCurrency(sums.borrowed)} (${sums.borrowingCount} loans)`));
+    if(auth().role(account,'manager')&&!isAdmin())details.append(node('span','person-balance',(account.managedBorrowers||[]).includes(p.id)?'Assigned borrower account':'Visible as a counterparty on assigned borrower loans'));
+    else details.append(node('span','person-balance',`Outstanding lent ${formatCurrency(sums.lent)} (${sums.lendingCount} loans) · Outstanding borrowed ${formatCurrency(sums.borrowed)} (${sums.borrowingCount} loans)`));
     row.append(details);
-    if(p.id!==LEGACY_LENDER_ID&&isStaff()&&!auth().offline)row.append(button('Edit','btn-edit',()=>editPerson(p.id)));
+    if(p.id!==LEGACY_LENDER_ID&&canManagePerson(p.id)&&!auth().offline)row.append(button('Edit','btn-edit',()=>editPerson(p.id)));
     row.append(button('View loans','btn-import',()=>{el('person-filter').value=p.id;loadHistory();el('history-section').scrollIntoView({behavior:'smooth'});}));
     box.append(row);
   }
 }
 function renderAll(){fillPeople();renderPeople();loadHistory();}
-function cancelPersonEdit(){currentEditingPersonId=null;el('person-name').value='';el('person-mobile').value='';el('person-save').textContent='Add person';el('person-cancel').hidden=true;}
-function editPerson(id){const p=personById(id);if(!p||id===LEGACY_LENDER_ID)return;currentEditingPersonId=id;el('person-name').value=p.name;el('person-mobile').value=p.mobile;el('person-save').textContent='Update person';el('person-cancel').hidden=false;el('person-name').focus();}
+function cancelPersonEdit(){currentEditingPersonId=null;el('person-name').value='';el('person-mobile').value='';el('person-save').textContent='Add person';el('person-cancel').hidden=true;if(auth().role(account,'manager')&&!isAdmin()&&!auth().role(account,'lender'))el('person-form').hidden=true;}
+function editPerson(id){const p=personById(id);if(!p||id===LEGACY_LENDER_ID||!canManagePerson(id))return;currentEditingPersonId=id;el('person-form').hidden=false;el('person-name').value=p.name;el('person-mobile').value=p.mobile;el('person-save').textContent='Update person';el('person-cancel').hidden=false;el('person-name').focus();}
 function savePerson(){
   const p={id:currentEditingPersonId||uuid(),name:el('person-name').value.trim(),mobile:el('person-mobile').value.trim()};
   const editing=currentEditingPersonId;
@@ -481,24 +487,43 @@ function deleteRecord(id){
 }
 function openPaymentModal(id){
   const loan=state.loans.find(l=>l.id===id);if(!loan)return;
+  currentEditingPaymentId=null;
   activePaymentLoanId=id;el('pay-borrower-name').textContent=loan.loanNumber+' · '+routeLabel(loan);
   el('pay-date').value=getTodayInputStr();for(const id of ['pay-int','pay-prin','pay-note'])el(id).value='';
+  el('pay-title').textContent='Record Repayment';el('pay-submit').textContent='Save Repayment';
+  el('paymentModal').style.display='flex';
+}
+function editPayment(loanId,id){
+  const loan=state.loans.find(l=>l.id===loanId),payment=state.payments.find(p=>p.id===id&&p.loanId===loanId);
+  if(!loan||!payment||!auth().canRepay(account,loan)||auth().offline||!navigator.onLine)return;
+  currentEditingPaymentId=id;activePaymentLoanId=loanId;
+  el('pay-borrower-name').textContent=loan.loanNumber+' · '+routeLabel(loan);
+  el('pay-date').value=payment.date;el('pay-int').value=payment.interestPaid;el('pay-prin').value=payment.principalPaid;el('pay-note').value=payment.note;
+  el('pay-title').textContent='Edit Repayment';el('pay-submit').textContent='Save Changes';
   el('paymentModal').style.display='flex';
 }
 function savePayment(){
   const loanId=activePaymentLoanId;
-  const p={id:uuid(),loanId,date:el('pay-date').value,interestPaid:Number(el('pay-int').value||0),
+  const loan=state.loans.find(l=>l.id===loanId);
+  if(!loan||!auth().canRepay(account,loan)||auth().offline||!navigator.onLine){alert('Reconnect with repayment access to save.');return;}
+  const paymentId=currentEditingPaymentId;
+  const p={id:paymentId||uuid(),loanId,date:el('pay-date').value,interestPaid:Number(el('pay-int').value||0),
     principalPaid:Number(el('pay-prin').value||0),note:el('pay-note').value.trim()};
   mutate(data=>{
     validatePayment(data,p);
     if(p.date>getTodayInputStr())throw Error('Payment cannot be in the future.');
-    const loan=data.loans.find(l=>l.id===loanId);
-    const total=loanPayments(loanId,data).reduce((n,r)=>n+Math.round(r.principalPaid*100),0)+Math.round(p.principalPaid*100);
+    const existing=data.payments.findIndex(r=>r.id===p.id);
+    if(paymentId&&(existing<0||data.payments[existing].loanId!==loanId))throw Error('Repayment no longer exists. Refresh and try again.');
+    if(!paymentId&&existing>=0)throw Error('Repayment ID already exists. Refresh and try again.');
+    const total=loanPayments(loanId,data).filter(r=>r.id!==p.id).reduce((n,r)=>n+Math.round(r.principalPaid*100),0)+Math.round(p.principalPaid*100);
     if(total>Math.round(loan.amount*100))throw Error('Principal payment exceeds outstanding principal.');
-    data.payments.push(p);
+    if(existing<0)data.payments.push(p);else data.payments[existing]=p;
   },()=>closeModal('paymentModal'));
 }
-function closeModal(id){el(id).style.display='none';}
+function closeModal(id){
+  el(id).style.display='none';
+  if(id==='paymentModal'){currentEditingPaymentId=null;el('pay-title').textContent='Record Repayment';el('pay-submit').textContent='Save Repayment';}
+}
 function openLedgerModal(id){
   const loan=state.loans.find(l=>l.id===id);if(!loan)return;
   activePaymentLoanId=id;
@@ -511,13 +536,21 @@ function openLedgerModal(id){
     const div=node('div','txn-item'),head=node('div','txn-header'),body=node('div','txn-body');
     head.append(node('span','',formatShortDate(p.date)));
     body.append(node('span','txn-note',p.note||'Payment'),node('span','',formatCurrency(p.principalPaid)+' principal · '+formatCurrency(p.interestPaid)+' interest'));
-    div.append(head,body);box.append(div);
+    div.append(head,body);
+    if(auth().canRepay(account,loan)&&!auth().offline&&navigator.onLine){
+      const actions=node('div','txn-actions');
+      actions.append(button('Edit','btn-edit',()=>editPayment(id,p.id)),button('Delete','btn-delete',()=>deletePayment(id,p.id)));
+      div.append(actions);
+    }
+    box.append(div);
   }
   if(!box.childElementCount)box.append(node('p','muted','No payments recorded.'));
   el('ledgerModal').style.display='flex';
 }
 function deletePayment(loanId,id){
-  if(!confirm('Remove this transaction?'))return;
+  const loan=state.loans.find(l=>l.id===loanId);
+  if(!loan||!state.payments.some(p=>p.id===id&&p.loanId===loanId)||!auth().canRepay(account,loan)||auth().offline||!navigator.onLine)return;
+  if(!confirm('Delete this repayment? The loan balance and interest totals will be recalculated.'))return;
   mutate(data=>{data.payments=data.payments.filter(p=>!(p.id===id&&p.loanId===loanId));},()=>openLedgerModal(loanId));
 }
 function loadHistory(){
@@ -541,7 +574,7 @@ function loadHistory(){
     for(const [label,value] of [['Initial Prin.',formatCurrency(loan.amount)],['Current Balance',formatCurrency(summary.currentPrincipal)],['Rate',loan.rate+'% / '+(loan.rateType==='month'?'mo':'yr')],['Interest Pending',formatCurrency(summary.interestDue)]])
     {const item=node('div','grid-item');item.append(node('span','grid-label',label),node('span','grid-value',value));grid.append(item);}
     const main=node('div','card-actions-main'),sub=node('div','card-actions-sub');
-    if(!auth().offline&&auth().canLend(account,loan.lenderId))main.append(button('Add Payment','btn-pay',()=>openPaymentModal(loan.id)));
+    if(!auth().offline&&navigator.onLine&&auth().canRepay(account,loan))main.append(button('Record Repayment','btn-pay',()=>openPaymentModal(loan.id)));
     main.append(button('View Ledger','btn-ledger',()=>openLedgerModal(loan.id)));
     if(!auth().offline&&!loanPayments(loan.id).length&&auth().canLend(account,loan.lenderId))sub.append(button('Edit Details','btn-edit',()=>editRecord(loan.id)));
     if(!auth().offline&&!loanPayments(loan.id).length&&isStaff())sub.append(button('Delete','btn-delete',()=>deleteRecord(loan.id)));
@@ -558,7 +591,7 @@ async function exportCSV(){
   }catch(e){alert(e.message);}
 }
 async function handleImport(event){
-  const file=event.target.files[0];event.target.value='';if(!file||busy||!isStaff()||auth().offline)return;
+  const file=event.target.files[0];event.target.value='';if(!file||busy||!isAdmin()||auth().offline)return;
   if(file.size>20*1024*1024)return alert('Backup too large (20 MB maximum).');
   try{
     const parsed=decodeBackup(await file.text());
@@ -602,12 +635,58 @@ async function loadUsers(){
  try{
  const users=await auth().rpc('ll_admin_users');if(auth().userId!==user||!isAdmin())return;
  box.replaceChildren();
- for(const u of users){const row=node('div','admin-user');row.append(node('strong','',u.email));
- if(u.userId===user){row.append(node('p','muted','Your account · '+u.roles.join(', ')));box.append(row);continue;}
- const enabled=node('input');enabled.type='checkbox';enabled.checked=u.active;const activeLabel=node('label');activeLabel.append(enabled,document.createTextNode('Active'));row.append(activeLabel);
- const choices=[];for(const role of ['admin','manager','lender','borrower']){const check=node('input');check.type='checkbox';check.checked=u.roles.includes(role);const label=node('label');label.append(check,document.createTextNode(role));row.append(label);choices.push([role,check]);}
- const select=node('select');select.setAttribute('aria-label','Link person for '+u.email);select.append(new Option('No linked person',''));for(const p of state.persons)if(p.id!==LEGACY_LENDER_ID)select.append(new Option(p.name+(p.mobile?' · '+p.mobile:''),p.id));select.value=u.personId||'';row.append(select);
- row.append(button('Save access','btn-import',async()=>{if(!confirm('Update access for '+u.email+'?'))return;try{await auth().rpc('ll_admin_assign',{target:u.userId,enabled:enabled.checked,person:select.value||null,roles:choices.filter(([,c])=>c.checked).map(([r])=>r)});await refresh();}catch(e){alert(e.message);}}));box.append(row);
+ const borrowerIds=new Set(state.loans.map(loan=>loan.borrowerId));
+ for(const profile of users){if(profile.personId&&profile.roles.includes('borrower'))borrowerIds.add(profile.personId);for(const id of profile.managedBorrowers||[])borrowerIds.add(id);}
+ for(const u of users){
+  const row=node('div','admin-user');row.append(node('strong','',u.email));
+  if(u.userId===user){row.append(node('p','muted','Your account · '+u.roles.join(', ')));box.append(row);continue;}
+  const enabled=node('input');enabled.type='checkbox';enabled.checked=u.active;
+  const activeLabel=node('label');activeLabel.append(enabled,document.createTextNode('Active / approved'));row.append(activeLabel);
+  const choices=[],roleField=node('div','admin-role-choices');
+  for(const role of ['admin','manager','lender','borrower']){
+   const check=node('input');check.type='checkbox';check.checked=u.roles.includes(role);
+   const label=node('label');label.append(check,document.createTextNode(role));roleField.append(label);choices.push([role,check]);
+  }
+  row.append(roleField);
+  const personalField=node('div','admin-assignment-field'),personalLabel=node('label');
+  const personalSelect=node('select');personalSelect.setAttribute('aria-label','Linked person for '+u.email);
+  personalSelect.append(new Option('No linked person',''));
+  for(const p of state.persons)if(p.id!==LEGACY_LENDER_ID)personalSelect.append(new Option(p.name+(p.mobile?' · '+p.mobile:''),p.id));
+  personalSelect.value=u.personId||'';personalLabel.append(document.createTextNode('Person for lender / borrower roles'),personalSelect);personalField.append(personalLabel);row.append(personalField);
+
+  const managerField=node('div','admin-assignment-field'),managerLabel=node('label');
+  const managerSelect=node('select');managerSelect.multiple=true;managerSelect.size=Math.min(6,Math.max(3,borrowerIds.size));
+  managerSelect.setAttribute('aria-label','Borrower records this manager can access');
+  for(const p of state.persons)if(p.id!==LEGACY_LENDER_ID&&borrowerIds.has(p.id)){const option=new Option(p.name+(p.mobile?' · '+p.mobile:''),p.id);option.selected=(u.managedBorrowers||[]).includes(p.id);managerSelect.append(option);}
+  managerLabel.append(document.createTextNode('Borrower records this manager can access'),managerSelect);
+  managerField.append(managerLabel,node('p','muted','Hold Ctrl (Windows) or Command (Mac) to select multiple borrowers.'));
+  row.append(managerField);
+
+  const accessNote=node('p','muted');row.append(accessNote);
+  const managerChoice=()=>choices.find(([role])=>role==='manager')[1].checked;
+  const personalChoice=()=>choices.some(([role,check])=>(role==='borrower'||role==='lender')&&check.checked);
+  const updateAssignmentControls=()=>{
+   const selected=[...managerSelect.options].some(option=>option.selected);
+   managerField.hidden=!managerChoice();personalField.hidden=!personalChoice();
+   if(managerChoice()&&!selected){accessNote.textContent='Select one or more borrower records to scope manager access.';accessNote.hidden=false;}
+   else if(!enabled.checked){accessNote.textContent='This account remains pending until Active / approved is checked and saved.';accessNote.hidden=false;}
+   else{accessNote.textContent='';accessNote.hidden=true;}
+  };
+  enabled.addEventListener('change',updateAssignmentControls);
+  managerSelect.addEventListener('change',updateAssignmentControls);
+  for(const [,check] of choices)check.addEventListener('change',updateAssignmentControls);
+  updateAssignmentControls();
+
+  row.append(button('Save access','btn-import',async()=>{
+   const roles=choices.filter(([,check])=>check.checked).map(([role])=>role);
+   const managedBorrowers=roles.includes('manager')?[...managerSelect.selectedOptions].map(option=>option.value):[];
+   const person=roles.includes('borrower')||roles.includes('lender')?personalSelect.value||null:null;
+   if(roles.includes('manager')&&!managedBorrowers.length){alert('Select one or more borrower records for manager access.');return;}
+   if(!confirm('Update access for '+u.email+'?'))return;
+   try{await auth().rpc('ll_admin_assign',{target:u.userId,enabled:enabled.checked,person,roles,managed_borrowers:managedBorrowers});await refresh();}
+   catch(e){alert(e.message);}
+  }));
+  box.append(row);
  }
  }catch(e){box.textContent=e.message;}
 }
@@ -616,14 +695,14 @@ async function legacyRecords(){
  const db=await openDatabase();try{return await migrateLegacy(db);}finally{db.close();}
 }
 async function importLocal(){
- if(!isStaff()||auth().offline)return;
+ if(!isAdmin()||auth().offline)return;
  try{const old=await legacyRecords();if(!old.persons.length&&!old.loans.length)return alert('No previous local records.');
- if(!confirm('Upload '+old.persons.length+' people and '+old.loans.length+' loans to this organization’s Supabase database? Admin and manager users may access the imported data. Original local records are retained.'))return;
+ if(!confirm('Upload '+old.persons.length+' people and '+old.loans.length+' loans to this organization’s Supabase database? Admins may access the full import; manager access stays limited to assigned borrowers. Original local records are retained.'))return;
  mutate(data=>mergeSnapshots(data,old));
  }catch(e){alert(e.message);}
 }
 async function exportLocal(){
- if(!isStaff()||auth().offline)return;
+ if(!isAdmin()||auth().offline)return;
  try{const old=await legacyRecords();const url=URL.createObjectURL(new Blob([encodeBackup(old)],{type:'text/csv;charset=utf-8'}));const a=node('a');a.href=url;a.download='Loan_Ledger_Local_Backup.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){alert(e.message);}
 }
 async function initialize(){

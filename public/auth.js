@@ -3,7 +3,7 @@
 // Session tokens and cache key are tab-scoped; offline reads end at token expiry.
 (function(){
 const config=window.LOAN_AUTH_CONFIG||{};
-const SESSION='ll-auth-session-v1', CACHE_DB='loanLedgerCloudCache', MAX_CACHE_MS=60*60*1000;
+const SESSION='ll-auth-session-v1', CACHE_DB='loanLedgerCloudCache', CACHE_SCOPE_VERSION='manager-borrower-scope-v2', MAX_CACHE_MS=60*60*1000;
 let session=null, refreshing=null, offline=false, generation=0;
 const apiUrl=String(config.url||'').replace(/\/$/,'');
 const configured=/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(apiUrl)&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(config.key||'');
@@ -65,7 +65,7 @@ async function cacheTx(mode,fn){
  const db=await openCache();try{return await new Promise((resolve,reject)=>{const tx=db.transaction('snapshots',mode);let value;
  const req=fn(tx.objectStore('snapshots'));req.onsuccess=()=>value=req.result;tx.oncomplete=()=>resolve(value);tx.onabort=()=>reject(tx.error||new Error('Cache transaction aborted'));});}finally{db.close();}
 }
-const cacheId=s=>apiUrl+'|'+s.userId;
+const cacheId=s=>apiUrl+'|'+s.userId+'|'+CACHE_SCOPE_VERSION;
 async function key(s){return crypto.subtle.importKey('raw',new Uint8Array(s.cacheKey),'AES-GCM',false,['encrypt','decrypt']);}
 async function cacheWrite(ctx,data){
  const s=session;if(!validSession(s)||!ctx?.active||ctx.userId!==s.userId)return;
@@ -89,12 +89,13 @@ function load(){session=restore();return Boolean(session?.accessToken&&session?.
 function role(ctx,r){return Boolean(ctx?.active&&ctx.roles.includes(r));}
 function staff(ctx){return role(ctx,'admin')||role(ctx,'manager');}
 function canLend(ctx,lender){return staff(ctx)||(role(ctx,'lender')&&ctx.personId===lender);}
+function canRepay(ctx,loan){return Boolean(loan&&(role(ctx,'admin')||(role(ctx,'manager')&&(ctx.managedBorrowers||[]).includes(loan.borrowerId))||(role(ctx,'lender')&&ctx.personId===loan.lenderId)||(role(ctx,'borrower')&&ctx.personId===loan.borrowerId)));}
 function diff(before,after){
  const changed=(store)=>after[store].filter(x=>{const p=before[store].find(y=>y.id===x.id);return !p||JSON.stringify(p)!==JSON.stringify(x);});
  const removed=(store)=>before[store].filter(x=>!after[store].some(y=>y.id===x.id));
- if(removed('persons').length||removed('payments').length||changed('payments').some(p=>before.payments.some(x=>x.id===p.id)))throw Error('Posted payments and people cannot be deleted or rewritten.');
- return {persons:changed('persons'),loans:changed('loans'),payments:changed('payments'),deleteLoans:removed('loans').map(x=>x.id)};
+ if(removed('persons').length)throw Error('People cannot be deleted.');
+ return {persons:changed('persons'),loans:changed('loans'),payments:changed('payments'),deleteLoans:removed('loans').map(x=>x.id),deletePayments:removed('payments').map(x=>x.id)};
 }
-window.LoanAuth={configured,login,signup,recover,callback,reset,load,logout,context,rpc,cacheWrite,cacheRead,role,staff,canLend,diff,validSession,
+window.LoanAuth={configured,login,signup,recover,callback,reset,load,logout,context,rpc,cacheWrite,cacheRead,role,staff,canLend,canRepay,diff,validSession,
  get offline(){return offline;},markOnline(){offline=false;},get userId(){return session?.userId;},get expiresAt(){return expires(session);}};
 })();

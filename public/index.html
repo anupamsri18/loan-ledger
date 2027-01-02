@@ -133,7 +133,7 @@
 <!-- Add Payment Modal -->
 <div id="paymentModal" class="modal-overlay">
   <div class="modal-content">
-    <h3 style="margin-top:0; color:var(--primary); margin-bottom:1.5rem;">Record Payment</h3>
+    <h3 id="pay-title" style="margin-top:0; color:var(--primary); margin-bottom:1.5rem;">Record Repayment</h3>
     <p style="margin-top:-1rem; font-size:0.85rem; color:var(--text-muted); font-weight:600;" id="pay-borrower-name"></p>
     
     <div class="form-group">
@@ -155,7 +155,7 @@
       <input type="text" id="pay-note" placeholder="e.g. Sept Interest or Final Settlement">
     </div>
     <div class="form-actions">
-       <button class="calculate-btn" style="background-color:var(--success)" onclick="savePayment()">Save Payment</button>
+       <button id="pay-submit" class="calculate-btn" style="background-color:var(--success)" onclick="savePayment()">Save Repayment</button>
        <button class="cancel-btn" onclick="closeModal('paymentModal')">Cancel</button>
     </div>
   </div>
