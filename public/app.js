@@ -1,39 +1,39 @@
-// Global State
-  let currentEditingId = null;
-  let currentEditingLoanNumber = null;
-  let activePaymentLoanId = null;
-
-
-  const searchFilterInput = document.getElementById('searchFilter');
-
-
-  // Format Helpers
-  const formatCurrency = (num) => '₹' + parseFloat(num).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const DAY_MS = 86400000;
-  // Treat date inputs as calendar dates, not instants or local-midnight timestamps.
-  const calendarDate = (value) => new Date(value + 'T00:00:00Z');
-  const formatShortDate = (dateString) => {
-    if (!dateString) return '';
-    const d = calendarDate(dateString);
-    return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
-  };
-  const getTodayInputStr = () => {
-    const d = new Date();
-    return `${String(d.getFullYear()).padStart(4, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  };
-
-
-  // Set default start date to today
-  document.getElementById('startDate').value = getTodayInputStr();
-
-
-  function generateLoanNumber() {
-    let counter = parseInt(localStorage.getItem('loanTrackerCounter')) || 1000;
-    counter++;
-    localStorage.setItem('loanTrackerCounter', counter);
-    return 'LN-' + counter;
-  }
-
+// Loan Ledger — shared person directory and IndexedDB repository.
+'use strict';
+let currentEditingId = null;
+let activePaymentLoanId = null;
+let currentEditingPersonId = null;
+let state = {persons:[], loans:[], payments:[], meta:[]};
+let database = null;
+let busy = false;
+const LEGACY_LENDER_ID = 'legacy-lender-unassigned';
+const DB_NAME = 'loanLedgerRelationships';
+const STORES = ['persons','loans','payments','meta'];
+const el = id => document.getElementById(id);
+const formatCurrency = num => '₹' + Number(num).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const DAY_MS = 86400000;
+const calendarDate = value => new Date(value + 'T00:00:00Z');
+const formatShortDate = value => value ? value.split('-').reverse().join('/') : '';
+const getTodayInputStr = () => {
+  const d = new Date();
+  return `${String(d.getFullYear()).padStart(4,'0')}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+};
+const uuid = () => crypto.randomUUID();
+const normalName = v => String(v).trim().replace(/\s+/g,' ').toLocaleLowerCase('en-IN');
+const safeText = (value, max=200) => {
+  if(typeof value !== 'string'|| value.length>max) throw Error('Invalid text field.');
+  return value.trim();
+};
+const validDate = value => typeof value==='string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  Number.isFinite(calendarDate(value).getTime()) && calendarDate(value).toISOString().slice(0,10)===value;
+const validMoney = value => typeof value==='number' && Number.isFinite(value) && value>=0 && value<=1e12 &&
+  Math.abs(value*100-Math.round(value*100))<0.01;
+const validId = value => typeof value==='string' && /^[a-zA-Z0-9_-]{1,180}$/.test(value);
+const personById = (id, data=state) => data.persons.find(p=>p.id===id);
+const labelPerson = (id,data=state) => personById(id,data)?.name || 'Unknown person';
+const loanPayments = (id,data=state) => data.payments.filter(p=>p.loanId===id);
+const fullLoan = (loan,data=state) => ({...loan,payments:loanPayments(loan.id,data)});
+const routeLabel = loan => labelPerson(loan.lenderId)+' → '+labelPerson(loan.borrowerId);
 
   // --- Core Math Logic (Reducing Balance) ---
   // Each anniversary is anchored to the ORIGINAL loan start day.
@@ -96,449 +96,422 @@
   }
 
 
-  // --- Form Actions ---
-  function createOrUpdateLoan() {
-    const name = document.getElementById('name').value.trim();
-    const mobile = document.getElementById('mobile').value.trim();
-    const amount = parseFloat(document.getElementById('amount').value);
-    const rate = parseFloat(document.getElementById('rate').value);
-    const rateType = document.getElementById('rateType').value;
-    const startDate = document.getElementById('startDate').value;
 
-
-    if (!name || isNaN(amount) || isNaN(rate) || !startDate || !mobile) {
-      alert("Please fill in all required fields.");
-      return;
-    }
-    
-    // Validate Mobile Number (Must be exactly 10 digits)
-    if (!/^\d{10}$/.test(mobile)) {
-        alert("Please enter a valid 10-digit mobile number.");
-        return;
-    }
-
-
-    let history = JSON.parse(localStorage.getItem('loanTrackerHistoryUI')) || [];
-
-
-    if (currentEditingId) {
-        // Update existing
-        const index = history.findIndex(r => r.id === currentEditingId);
-        if (index !== -1) {
-            history[index].name = name;
-            history[index].mobile = mobile;
-            history[index].amount = amount;
-            history[index].rate = rate;
-            history[index].rateType = rateType;
-            history[index].startDate = startDate;
-        }
-    } else {
-        // Create new
-        const newLoan = {
-            id: Date.now(),
-            loanNumber: generateLoanNumber(),
-            name: name,
-            mobile: mobile,
-            amount: amount,
-            rate: rate,
-            rateType: rateType,
-            startDate: startDate,
-            payments: []
-        };
-        history.unshift(newLoan);
-    }
-    
-    localStorage.setItem('loanTrackerHistoryUI', JSON.stringify(history));
-    
-    cancelEdit(); // resets form
-    loadHistory();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
-
-
-  function editRecord(id) {
-    const history = JSON.parse(localStorage.getItem('loanTrackerHistoryUI')) || [];
-    const record = history.find(r => r.id === id);
-    if (!record) return;
-
-
-    document.getElementById('name').value = record.name;
-    document.getElementById('mobile').value = record.mobile || '';
-    document.getElementById('amount').value = record.amount;
-    document.getElementById('rate').value = record.rate;
-    document.getElementById('rateType').value = record.rateType;
-    document.getElementById('startDate').value = record.startDate;
-    
-    currentEditingId = record.id;
-    currentEditingLoanNumber = record.loanNumber;
-    
-    document.getElementById('saveBtn').innerText = "Update Details";
-    document.getElementById('cancelBtn').style.display = "block";
-    document.getElementById('edit-banner').style.display = "block";
-    document.getElementById('editing-loan-id').innerText = record.loanNumber + " (" + record.name + ")";
-    
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
-
-
-  function cancelEdit() {
-    currentEditingId = null;
-    currentEditingLoanNumber = null;
-    
-    document.getElementById('name').value = '';
-    document.getElementById('mobile').value = '';
-    document.getElementById('amount').value = '';
-    document.getElementById('rate').value = '';
-    document.getElementById('startDate').value = getTodayInputStr();
-    
-    document.getElementById('saveBtn').innerText = "Create New Loan";
-    document.getElementById('cancelBtn').style.display = "none";
-    document.getElementById('edit-banner').style.display = "none";
-  }
-  
-  function deleteRecord(id) {
-    if (confirm("Are you sure you want to completely delete this loan and all its payments?")) {
-      let history = JSON.parse(localStorage.getItem('loanTrackerHistoryUI')) || [];
-      history = history.filter(record => record.id !== id);
-      localStorage.setItem('loanTrackerHistoryUI', JSON.stringify(history));
-      loadHistory();
-      if (currentEditingId === id) cancelEdit();
+// --- Domain validation and migration (pure, independent of IndexedDB) ---
+function requirePerson(data,id) {
+  const person=personById(id,data);
+  if(!person) throw Error('Select an existing person.');
+  return person;
+}
+function validatePerson(p) {
+  if(!validId(p.id)|| !safeText(p.name) || !/^\d{0,10}$/.test(p.mobile) || (p.mobile && p.mobile.length!==10))
+    throw Error('Enter a name and an optional 10-digit mobile number.');
+}
+function validateLoan(data,loan) {
+  requirePerson(data,loan.lenderId); requirePerson(data,loan.borrowerId);
+  if(loan.lenderId===loan.borrowerId) throw Error('Lender and borrower must be different people.');
+  if(loan.borrowerId===LEGACY_LENDER_ID) throw Error('Select an actual borrower.');
+  if(!validId(loan.id)||!safeText(loan.loanNumber)||!validMoney(loan.amount)||loan.amount<=0||
+     !validMoney(loan.rate)||!['month','year'].includes(loan.rateType)||!validDate(loan.startDate))
+    throw Error('Enter valid loan amount, rate and start date.');
+}
+function validatePayment(data,p) {
+  const loan=data.loans.find(l=>l.id===p.loanId);
+  if(!loan||!validId(p.id)||!validDate(p.date)||p.date<loan.startDate||
+     !validMoney(p.principalPaid)||!validMoney(p.interestPaid)||
+     p.principalPaid+p.interestPaid<=0) throw Error('Invalid payment details or loan reference.');
+  safeText(p.note,1000);
+}
+function validateSnapshot(data,{legacy=false}={}) {
+  for(const name of ['persons','loans','payments']) {
+    if(!Array.isArray(data[name])||data[name].length>100000) throw Error('Invalid or oversized backup.');
+    const ids=new Set();
+    for(const row of data[name]) {
+      if(!row||typeof row!=='object'||!validId(row.id)||ids.has(row.id)) throw Error('Missing or duplicate record ID.');
+      ids.add(row.id);
     }
   }
-
-
-  // --- Payment Modal Actions ---
-  function openPaymentModal(id) {
-    const history = JSON.parse(localStorage.getItem('loanTrackerHistoryUI')) || [];
-    const record = history.find(r => r.id === id);
-    if (!record) return;
-
-
-    activePaymentLoanId = id;
-    document.getElementById('pay-borrower-name').innerText = `${record.loanNumber} • ${record.name}`;
-    document.getElementById('pay-date').value = getTodayInputStr();
-    document.getElementById('pay-int').value = '';
-    document.getElementById('pay-prin').value = '';
-    document.getElementById('pay-note').value = '';
-    
-    document.getElementById('paymentModal').style.display = 'flex';
+  for(const p of data.persons) validatePerson(p);
+  const displayNumbers=new Set();
+  for(const l of data.loans) {
+    validateLoan(data,l);
+    if(displayNumbers.has(l.loanNumber)) throw Error('Duplicate display loan number; review the backup.');
+    displayNumbers.add(l.loanNumber);
   }
-
-
-  function savePayment() {
-    const pDate = document.getElementById('pay-date').value;
-    const pInt = parseFloat(document.getElementById('pay-int').value) || 0;
-    const pPrin = parseFloat(document.getElementById('pay-prin').value) || 0;
-    const pNote = document.getElementById('pay-note').value.trim();
-
-
-    if (!pDate) return alert("Select a date.");
-    if (pInt === 0 && pPrin === 0) return alert("Enter an amount for Interest or Principal.");
-
-
-    let history = JSON.parse(localStorage.getItem('loanTrackerHistoryUI')) || [];
-    const index = history.findIndex(r => r.id === activePaymentLoanId);
-    if (index === -1) return;
-
-
-    if (new Date(pDate) < new Date(history[index].startDate)) {
-        return alert("Payment date cannot be before the loan start date (" + formatShortDate(history[index].startDate) + ")");
-    }
-
-
-    if (pDate > getTodayInputStr()) return alert("Payment date cannot be in the future.");
-
-    if (!history[index].payments) history[index].payments = [];
-    
-    history[index].payments.push({
-        id: Date.now(),
-        date: pDate,
-        interestPaid: pInt,
-        principalPaid: pPrin,
-        note: pNote
-    });
-
-
-    localStorage.setItem('loanTrackerHistoryUI', JSON.stringify(history));
-    closeModal('paymentModal');
-    loadHistory();
+  for(const p of data.payments) validatePayment(data,p);
+  // Old beta allowed overpayments. Preserve legacy history, never silently change it.
+  if(!legacy) for(const l of data.loans) {
+    const paid=loanPayments(l.id,data).reduce((s,p)=>s+Math.round(p.principalPaid*100),0);
+    if(paid>Math.round(l.amount*100)) throw Error('Principal repayment exceeds loan amount.');
   }
-
-
-  // --- Ledger Modal Actions ---
-  function openLedgerModal(id) {
-    const history = JSON.parse(localStorage.getItem('loanTrackerHistoryUI')) || [];
-    const record = history.find(r => r.id === id);
-    if (!record) return;
-    
-    activePaymentLoanId = id; // used for delete payment context
-    const summary = getLoanSummary(record);
-    
-    document.getElementById('ledg-borrower-name').innerText = `${record.loanNumber} • ${record.name}`;
-    document.getElementById('ledg-init-prin').innerText = formatCurrency(record.amount);
-    document.getElementById('ledg-curr-prin').innerText = formatCurrency(summary.currentPrincipal);
-    document.getElementById('ledg-accrued').innerText = formatCurrency(summary.totalInterestAccrued);
-    document.getElementById('ledg-paid').innerText = formatCurrency(summary.totalInterestPaid);
-    
-    const dueEl = document.getElementById('ledg-due');
-    dueEl.innerText = formatCurrency(summary.interestDue);
-    
-    // Change color if paid extra
-    if (summary.interestDue < 0) {
-        dueEl.innerText = "Excess: " + formatCurrency(Math.abs(summary.interestDue));
-        dueEl.style.color = "var(--success)";
-        dueEl.parentElement.style.backgroundColor = "var(--success-bg)";
-    } else {
-        dueEl.style.color = "var(--danger-text)";
-        dueEl.parentElement.style.backgroundColor = "var(--danger-bg)";
-    }
-
-
-    // Render Transactions
-    const txnContainer = document.getElementById('ledg-transactions');
-    txnContainer.innerHTML = '';
-    
-    let payments = [...(record.payments || [])].sort((a,b) => new Date(b.date) - new Date(a.date)); // Descending for ledger
-    
-    if (payments.length === 0) {
-        txnContainer.innerHTML = '<p style="text-align:center; color:var(--text-muted); font-size:0.9rem;">No payments recorded yet.</p>';
-    } else {
-        payments.forEach(p => {
-            const div = document.createElement('div');
-            div.className = 'txn-item';
-            
-            let badges = '';
-            if (p.principalPaid > 0) badges += `<span class="badge-prin">Prin: ${formatCurrency(p.principalPaid)}</span>`;
-            if (p.interestPaid > 0) badges += `<span class="badge-int">Int: ${formatCurrency(p.interestPaid)}</span>`;
-            
-            div.innerHTML = `
-                <div class="txn-header">
-                    <span>${formatShortDate(p.date)}</span>
-                    <button class="txn-delete" onclick="deletePayment(${record.id}, ${p.id})">&times;</button>
-                </div>
-                <div class="txn-body">
-                    <span class="txn-note">${p.note || 'Payment'}</span>
-                    <div class="txn-badges">${badges}</div>
-                </div>
-            `;
-            txnContainer.appendChild(div);
-        });
-    }
-
-
-    document.getElementById('ledgerModal').style.display = 'flex';
-  }
-
-
-  function deletePayment(loanId, paymentId) {
-    if(!confirm("Remove this transaction?")) return;
-    let history = JSON.parse(localStorage.getItem('loanTrackerHistoryUI')) || [];
-    const index = history.findIndex(r => r.id === loanId);
-    if (index !== -1) {
-        history[index].payments = history[index].payments.filter(p => p.id !== paymentId);
-        localStorage.setItem('loanTrackerHistoryUI', JSON.stringify(history));
-        openLedgerModal(loanId); 
-        loadHistory(); 
+}
+function legacyToSnapshot(records, existingPersons=[], newId=uuid) {
+  if(!Array.isArray(records)) throw Error('Invalid legacy data.');
+  const out={persons:[...existingPersons],loans:[],payments:[]};
+  if(records.length&&!personById(LEGACY_LENDER_ID,out)) out.persons.push({id:LEGACY_LENDER_ID,name:'Unassigned legacy lender',mobile:''});
+  for(const r of records) {
+    if(!r||typeof r.name!=='string'||!r.name.trim()||!/^\d{1,30}$/.test(String(r.id))||
+       typeof r.loanNumber!=='string'||!Array.isArray(r.payments||[])) throw Error('Invalid legacy loan: original backup retained.');
+    const name=safeText(r.name), mobile=String(r.mobile||'').trim();
+    let person=out.persons.find(p=>p.id!==LEGACY_LENDER_ID&&normalName(p.name)===normalName(name)&&p.mobile===mobile);
+    if(!person){person={id:newId(),name,mobile};out.persons.push(person);}
+    const id='legacy-loan-'+r.id;
+    out.loans.push({id,loanNumber:r.loanNumber,lenderId:LEGACY_LENDER_ID,borrowerId:person.id,
+      amount:Number(r.amount),rate:Number(r.rate),rateType:r.rateType,startDate:r.startDate,createdAt:Number(r.id)});
+    for(const p of r.payments||[]) {
+      if(!/^\d{1,30}$/.test(String(p.id))) throw Error('Invalid legacy payment ID.');
+      out.payments.push({id:id+'-pay-'+p.id,loanId:id,date:p.date,principalPaid:Number(p.principalPaid||0),
+        interestPaid:Number(p.interestPaid||0),note:String(p.note||'')});
     }
   }
-
-
-  function closeModal(modalId) {
-    document.getElementById(modalId).style.display = 'none';
-  }
-
-
-  // --- Main History Rendering ---
-  function loadHistory() {
-    const history = JSON.parse(localStorage.getItem('loanTrackerHistoryUI')) || [];
-    const historySection = document.getElementById('history-section');
-    const historyList = document.getElementById('history-list');
-
-
-    // Section is always displayed so Import button is always accessible
-    historySection.style.display = 'block';
-
-
-    if (history.length === 0) {
-      historyList.innerHTML = '<p style="text-align:center; color:var(--text-muted); margin-top:2rem;">No loans saved yet. Create a new loan above or click <b>Import CSV</b> to restore a backup.</p>';
-      return;
+  validateSnapshot(out,{legacy:true});
+  return out;
+}
+function personSummary(data,id,asOfDate=getTodayInputStr()) {
+  const result={lent:0,borrowed:0,lendingCount:0,borrowingCount:0};
+  for(const l of data.loans) {
+    if(l.lenderId===id||l.borrowerId===id) {
+      const amount=getLoanSummary(fullLoan(l,data),asOfDate).currentPrincipal;
+      if(l.lenderId===id){result.lent+=amount;result.lendingCount++;}
+      if(l.borrowerId===id){result.borrowed+=amount;result.borrowingCount++;}
     }
-    
-    const filterText = searchFilterInput.value.toLowerCase().trim();
-    const filteredHistory = history.filter(record => 
-        record.name.toLowerCase().includes(filterText) || 
-        (record.mobile && record.mobile.includes(filterText)) ||
-        (record.loanNumber && record.loanNumber.toLowerCase().includes(filterText))
-    );
-
-
-    historyList.innerHTML = '';
-    if (filteredHistory.length === 0) {
-        historyList.innerHTML = `<p style="text-align:center; color:var(--text-muted); margin-top:1rem;">No matching loans found.</p>`;
-        return;
+  }
+  return result;
+}
+function nextLoanNumber(data) {
+  const max=data.loans.reduce((n,l)=>Math.max(n,Number(/^LN-(\d+)$/.exec(l.loanNumber)?.[1]||0)),1000);
+  const meta=data.meta.find(r=>r.key==='counter');
+  const next=Math.max(max,Number(meta?.value)||1000)+1;
+  if(!Number.isSafeInteger(next)) throw Error('Loan counter exceeds limits.');
+  if(meta) meta.value=next; else data.meta.push({key:'counter',value:next});
+  return 'LN-'+next;
+}
+function mergeSnapshots(data,incoming) {
+  validateSnapshot(incoming,{legacy:true});
+  for(const store of ['persons','loans','payments']) {
+    for(const row of incoming[store]) {
+      const prev=data[store].find(r=>r.id===row.id);
+      // No silent overwrites of money or identity records.
+      if(prev) {
+        const keys=Object.keys({...prev,...row}).sort();
+        if(keys.some(k=>prev[k]!==row[k])) throw Error('Backup conflict for '+store+'; no changes were saved.');
+      } else data[store].push(row);
     }
-
-
-    filteredHistory.forEach(record => {
-      const summary = getLoanSummary(record);
-      const card = document.createElement('div');
-      card.className = 'history-card';
-      const rateLabel = record.rateType === 'month' ? '% / mo' : '% / yr';
-      
-      let dueColor = summary.interestDue > 0 ? "var(--danger-text)" : "var(--success)";
-
-
-      card.innerHTML = `
-        <div class="history-card-top">
-          <div class="history-card-title">
-            <span class="history-card-name">
-                ${record.name} 
-                <span class="history-card-loan-id">${record.loanNumber}</span>
-            </span>
-            <span class="history-card-sub">📱 ${record.mobile || 'N/A'} • Started: ${formatShortDate(record.startDate)}</span>
-          </div>
-        </div>
-        
-        <div class="history-grid">
-          <div class="grid-item">
-            <span class="grid-label">Initial Prin.</span>
-            <span class="grid-value">${formatCurrency(record.amount)}</span>
-          </div>
-          <div class="grid-item">
-            <span class="grid-label">Current Balance</span>
-            <span class="grid-value" style="color:var(--primary); font-size:1.1rem;">${formatCurrency(summary.currentPrincipal)}</span>
-          </div>
-          <div class="grid-item">
-            <span class="grid-label">Rate</span>
-            <span class="grid-value">${record.rate}${rateLabel}</span>
-          </div>
-          <div class="grid-item">
-            <span class="grid-label">Interest Pending</span>
-            <span class="grid-value" style="color:${dueColor}">${formatCurrency(summary.interestDue)}</span>
-          </div>
-        </div>
-        
-        <div class="card-actions-main">
-            <button class="btn-pay" onclick="openPaymentModal(${record.id})">💰 Add Payment</button>
-            <button class="btn-ledger" onclick="openLedgerModal(${record.id})">📖 View Ledger</button>
-        </div>
-        <div class="card-actions-sub">
-            <button class="btn-edit" onclick="editRecord(${record.id})">✏️ Edit Details</button>
-            <button class="btn-delete" onclick="deleteRecord(${record.id})">🗑️ Delete</button>
-        </div>
-      `;
-      historyList.appendChild(card);
-    });
   }
-  
-  // --- Import / Export CSV ---
-  function exportCSV() {
-    const history = JSON.parse(localStorage.getItem('loanTrackerHistoryUI')) || [];
-    if (history.length === 0) return alert("No data to export.");
-    
-    // The final column "APP_BACKUP_DATA" is a system column used to perfectly restore all nested payments when importing on another device.
-    let csvContent = "data:text/csv;charset=utf-8,";
-    csvContent += "Loan ID,Mobile,Borrower,Start Date,Rate,Initial Principal,Current Balance,Total Interest Paid,Pending Interest,APP_BACKUP_DATA\n";
-    
-    history.forEach(r => {
-        const summary = getLoanSummary(r);
-        
-        // Remove commas from name to prevent CSV column breaking
-        const safeName = r.name.replace(/,/g, ' '); 
-        
-        // Encode the entire raw data object (including nested payments) into a URL string for flawless import
-        const appBackupData = encodeURIComponent(JSON.stringify(r));
-
-
-        const rowData = [
-            r.loanNumber, 
-            r.mobile || '',
-            safeName, 
-            formatShortDate(r.startDate), 
-            `${r.rate}% / ${r.rateType}`,
-            r.amount.toFixed(2), 
-            summary.currentPrincipal.toFixed(2), 
-            summary.totalInterestPaid.toFixed(2), 
-            summary.interestDue.toFixed(2),
-            appBackupData
-        ];
-        csvContent += rowData.join(",") + "\n";
-    });
-    
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "Loan_Database_Backup.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  validateSnapshot(data,{legacy:true});
+}
+function csvCell(v) {
+  let str=String(v??'');
+  if(/^[\t\r\n ]*[=+@-]/.test(str)) str="'"+str;
+  return '"'+str.replace(/"/g,'""')+'"';
+}
+function parseCSV(text) {
+  const rows=[]; let row=[],field='',quoted=false;
+  for(let i=0;i<text.length;i++) {
+    const c=text[i];
+    if(quoted) {if(c==='"'&&text[i+1]==='"'){field+='"';i++;}else if(c==='"')quoted=false;else field+=c;}
+    else if(c==='"'&&field==='')quoted=true;
+    else if(c===','){row.push(field);field='';}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(field);rows.push(row);row=[];field='';}
+    else field+=c;
   }
+  if(quoted)throw Error('Malformed CSV.');
+  if(field||row.length){row.push(field);rows.push(row);}
+  return rows;
+}
+function decodeBackup(text) {
+  const rows=parseCSV(text.replace(/^\uFEFF/,''));
+  const idx=rows[0]?.indexOf('APP_BACKUP_DATA');
+  if(idx===undefined||idx<0) throw Error('Not a Loan Ledger backup.');
+  const payloads=rows.slice(1).filter(r=>r[idx]).map(r=>JSON.parse(decodeURIComponent(r[idx])));
+  if(payloads.length===1&&payloads[0].format==='loan-ledger-v2') {
+    const p=payloads[0];
+    // Only explicitly supported fields; reject malformed references and mixed backup formats.
+    const required=(arr,keys)=>{if(!Array.isArray(arr))throw Error('Invalid backup.');return arr.map(row=>Object.fromEntries(keys.map(key=>[key,row[key]])));};
+    const data={persons:required(p.persons,['id','name','mobile']),
+      loans:required(p.loans,['id','loanNumber','lenderId','borrowerId','amount','rate','rateType','startDate','createdAt']),
+      payments:required(p.payments,['id','loanId','date','principalPaid','interestPaid','note'])};
+    validateSnapshot(data,{legacy:true});
+    return {data};
+  }
+  if(!payloads.length||payloads.some(p=>p.format)) throw Error('Invalid or mixed backup format.');
+  return {legacy:payloads};
+}
+function encodeBackup(data) {
+  const rows=[['Loan ID','Lender','Borrower','Principal','Outstanding','Rate','Start Date','Interest Pending','APP_BACKUP_DATA']];
+  for(const loan of data.loans) {
+    const summary=getLoanSummary(fullLoan(loan,data));
+    rows.push([loan.loanNumber,labelPerson(loan.lenderId,data),labelPerson(loan.borrowerId,data),
+      loan.amount,summary.currentPrincipal.toFixed(2),loan.rate+'% / '+loan.rateType,loan.startDate,summary.interestDue.toFixed(2),'']);
+  }
+  rows.push(['BACKUP','','','','','','','',encodeURIComponent(JSON.stringify({format:'loan-ledger-v2',persons:data.persons,loans:data.loans,payments:data.payments}))]);
+  return rows.map(row=>row.map(csvCell).join(',')).join('\r\n');
+}
 
-
-  function handleImport(event) {
-    const file = event.target.files[0];
-    if (!file) return;
-
-
-    const reader = new FileReader();
-    reader.onload = function(e) {
-        const text = e.target.result;
-        const lines = text.split(/\r?\n/);
-        let importedHistory = [];
-
-
-        // Loop through lines (skip index 0 which is headers)
-        for (let i = 1; i < lines.length; i++) {
-            if (!lines[i].trim()) continue;
-            
-            const cols = lines[i].split(',');
-            if (cols.length < 10) continue; // Invalid row
-
-
-            // The very last column contains the exact encoded app state for this loan
-            const appDataStr = cols[cols.length - 1].trim();
-            try {
-                const record = JSON.parse(decodeURIComponent(appDataStr));
-                if (record.id && record.loanNumber && record.mobile) {
-                    importedHistory.push(record);
-                }
-            } catch(err) {
-                console.error("Row import failed", err);
-            }
-        }
-
-
-        if (importedHistory.length > 0) {
-            let currentHistory = JSON.parse(localStorage.getItem('loanTrackerHistoryUI')) || [];
-            
-            // Merge logic: Overwrite exact matching loan numbers, otherwise append
-            importedHistory.forEach(importedRecord => {
-                const existingIndex = currentHistory.findIndex(r => r.loanNumber === importedRecord.loanNumber);
-                if (existingIndex !== -1) {
-                    currentHistory[existingIndex] = importedRecord;
-                } else {
-                    currentHistory.push(importedRecord);
-                }
-            });
-
-
-            // Sort by creation ID descending
-            currentHistory.sort((a, b) => b.id - a.id);
-
-
-            localStorage.setItem('loanTrackerHistoryUI', JSON.stringify(currentHistory));
-            loadHistory();
-            alert(`Successfully imported/updated ${importedHistory.length} loans!`);
-        } else {
-            alert("No valid backup data found in the CSV. Make sure it's the exact file exported from this app.");
-        }
-        
-        // Reset file input so same file can be clicked again
-        event.target.value = '';
+// --- IndexedDB persistence. Every mutation reads and validates in one transaction. ---
+function openDatabase(factory=indexedDB) {
+  return new Promise((resolve,reject)=>{
+    const request=factory.open(DB_NAME,1);
+    request.onupgradeneeded=()=>{
+      const db=request.result;
+      const persons=db.createObjectStore('persons',{keyPath:'id'});
+      persons.createIndex('name','name'); persons.createIndex('mobile','mobile');
+      const loans=db.createObjectStore('loans',{keyPath:'id'});
+      loans.createIndex('lenderId','lenderId'); loans.createIndex('borrowerId','borrowerId');
+      loans.createIndex('lenderBorrower',['lenderId','borrowerId']);
+      loans.createIndex('loanNumber','loanNumber',{unique:true});
+      const payments=db.createObjectStore('payments',{keyPath:'id'});
+      payments.createIndex('loanId','loanId'); payments.createIndex('loanDate',['loanId','date']);
+      db.createObjectStore('meta',{keyPath:'key'});
     };
-    
-    reader.readAsText(file);
+    request.onblocked=()=>reject(Error('Database upgrade blocked. Close other Loan Ledger tabs and reopen.'));
+    request.onerror=()=>reject(request.error||Error('Database unavailable.'));
+    request.onsuccess=()=>{
+      const db=request.result;
+      db.onversionchange=()=>{db.close(); if(typeof alert==='function')alert('App database changed. Close this tab and reopen.');};
+      resolve(db);
+    };
+  });
+}
+function transact(db,change) {
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction(STORES,change?'readwrite':'readonly');
+    const data={}, original={}; let pending=STORES.length; let failure;
+    tx.oncomplete=()=>resolve(data);
+    tx.onabort=()=>reject(failure||tx.error||Error('Database transaction aborted.'));
+    tx.onerror=()=>{};
+    for(const store of STORES) {
+      const req=tx.objectStore(store).getAll();
+      req.onsuccess=()=>{
+        data[store]=req.result;
+        // Snapshot old rows before mutation; compare and write only changed records.
+        original[store]=new Map(req.result.map(r=>[store==='meta'?r.key:r.id,JSON.stringify(r)]));
+        if(--pending!==0||!change)return;
+        try {
+          change(data);
+          validateSnapshot(data,{legacy:true});
+          for(const name of STORES) {
+            const os=tx.objectStore(name), old=original[name], key=name==='meta'?'key':'id';
+            const ids=new Set(data[name].map(r=>r[key]));
+            for(const id of old.keys())if(!ids.has(id))os.delete(id);
+            for(const row of data[name])if(old.get(row[key])!==JSON.stringify(row))os.put(row);
+          }
+        } catch(error){failure=error;tx.abort();}
+      };
+    }
+  });
+}
+function migrateLegacy(db,storage=localStorage) {
+  return transact(db,data=>{
+    if(data.meta.some(r=>r.key==='legacyMigrated'))return;
+    const records=JSON.parse(storage.getItem('loanTrackerHistoryUI')||'[]');
+    if(!Array.isArray(records))throw Error('Invalid legacy data; original records retained.');
+    if(records.length)mergeSnapshots(data,legacyToSnapshot(records,data.persons));
+    const oldCounter=Number(storage.getItem('loanTrackerCounter'))||1000;
+    if(Number.isSafeInteger(oldCounter))data.meta.push({key:'counter',value:oldCounter});
+    data.meta.push({key:'legacyMigrated',value:true});
+    // Do not remove old LocalStorage: it is a preserved migration source.
+  });
+}
+
+// --- UI ---
+function node(tag,cls,text) {
+  const n=document.createElement(tag);
+  if(cls)n.className=cls;if(text!==undefined)n.textContent=text;
+  return n;
+}
+function button(text,cls,fn) {
+  const b=node('button',cls,text);b.type='button';b.addEventListener('click',fn);return b;
+}
+function notify(text,error=false) {
+  const target=el('storage-status');target.textContent=text;target.className=error?'storage-error':'storage-ok';
+}
+function setBusy(value) {
+  busy=value;
+  for(const id of ['saveBtn','person-save','import-btn','export-btn'])el(id).disabled=value||!database;
+}
+async function mutate(fn,onSuccess) {
+  if(!database||busy)return;
+  setBusy(true);
+  try {state=await transact(database,fn);renderAll();if(onSuccess)onSuccess();notify('Saved on this device.');}
+  catch(error){notify(error.message||'Unable to save.',true);alert(error.message||'Unable to save.');}
+  finally{setBusy(false);}
+}
+async function refresh() {
+  if(!database||busy)return;
+  try {state=await transact(database);renderAll();}
+  catch(error){notify(error.message||'Unable to load records.',true);}
+}
+function fillPeople() {
+  const ids=['lenderId','borrowerId','person-filter'];
+  for(const id of ids) {
+    const select=el(id), previous=select.value;
+    select.replaceChildren(new Option(id==='person-filter'?'All people':'Select person',''));
+    const persons=[...state.persons].sort((a,b)=>a.name.localeCompare(b.name));
+    for(const p of persons) {
+      if(p.id===LEGACY_LENDER_ID&&id==='borrowerId')continue;
+      select.append(new Option(p.name+(p.mobile?' · '+p.mobile:''),p.id));
+    }
+    if([...select.options].some(o=>o.value===previous))select.value=previous;
   }
-
-
-  window.onload = loadHistory;
+}
+function renderPeople() {
+  const box=el('people-list');box.replaceChildren();
+  if(!state.persons.length)box.append(node('p','muted','Add at least two people to create a loan.'));
+  for(const p of state.persons) {
+    const sums=personSummary(state,p.id);
+    const row=node('div','person-row');
+    const details=node('div','person-detail');
+    details.append(node('strong','',p.name),node('span','muted',p.mobile||'No mobile number'));
+    details.append(node('span','person-balance',`Outstanding lent ${formatCurrency(sums.lent)} (${sums.lendingCount} loans) · Outstanding borrowed ${formatCurrency(sums.borrowed)} (${sums.borrowingCount} loans)`));
+    row.append(details);
+    if(p.id!==LEGACY_LENDER_ID)row.append(button('Edit','btn-edit',()=>editPerson(p.id)));
+    row.append(button('View loans','btn-import',()=>{el('person-filter').value=p.id;loadHistory();el('history-section').scrollIntoView({behavior:'smooth'});}));
+    box.append(row);
+  }
+}
+function renderAll(){fillPeople();renderPeople();loadHistory();}
+function cancelPersonEdit(){currentEditingPersonId=null;el('person-name').value='';el('person-mobile').value='';el('person-save').textContent='Add person';el('person-cancel').hidden=true;}
+function editPerson(id){const p=personById(id);if(!p||id===LEGACY_LENDER_ID)return;currentEditingPersonId=id;el('person-name').value=p.name;el('person-mobile').value=p.mobile;el('person-save').textContent='Update person';el('person-cancel').hidden=false;el('person-name').focus();}
+function savePerson(){
+  const p={id:currentEditingPersonId||uuid(),name:el('person-name').value.trim(),mobile:el('person-mobile').value.trim()};
+  const editing=currentEditingPersonId;
+  mutate(data=>{
+    validatePerson(p);
+    if(data.persons.some(x=>x.id!==p.id&&normalName(x.name)===normalName(p.name)&&x.mobile===p.mobile))throw Error('This person already exists. Select the existing person.');
+    if(editing){const i=data.persons.findIndex(x=>x.id===editing);if(i<0)throw Error('Person not found.');data.persons[i]=p;}
+    else data.persons.push(p);
+  },cancelPersonEdit);
+}
+function createOrUpdateLoan() {
+  const draft={lenderId:el('lenderId').value,borrowerId:el('borrowerId').value,amount:Number(el('amount').value),
+    rate:el('rate').value===''?NaN:Number(el('rate').value),rateType:el('rateType').value,startDate:el('startDate').value};
+  const editing=currentEditingId;
+  mutate(data=>{
+    if(editing){
+      const i=data.loans.findIndex(l=>l.id===editing);if(i<0)throw Error('Loan no longer exists.');
+      const old=data.loans[i], payments=loanPayments(old.id,data);
+      if(payments.length&&(draft.borrowerId!==old.borrowerId||
+        (old.lenderId!==LEGACY_LENDER_ID&&draft.lenderId!==old.lenderId)))throw Error('Loan parties cannot be reassigned after payments (except unassigned legacy lender).');
+      if(payments.length&&(draft.amount!==old.amount||draft.rate!==old.rate||draft.rateType!==old.rateType||draft.startDate!==old.startDate))
+        throw Error('Financial terms are locked after a payment.');
+      const loan={...old,...draft};validateLoan(data,loan);data.loans[i]=loan;
+    } else {
+      if(draft.lenderId===LEGACY_LENDER_ID)throw Error('Select an actual lender for new loans.');
+      const loan={...draft,id:uuid(),loanNumber:nextLoanNumber(data),createdAt:Date.now()};
+      validateLoan(data,loan);data.loans.push(loan);
+    }
+  },cancelEdit);
+}
+function editRecord(id){
+  const loan=state.loans.find(l=>l.id===id);if(!loan)return;
+  currentEditingId=id;
+  for(const key of ['lenderId','borrowerId','amount','rate','rateType','startDate'])el(key).value=loan[key];
+  el('saveBtn').textContent='Update loan';el('cancelBtn').style.display='block';el('edit-banner').style.display='block';
+  el('editing-loan-id').textContent=loan.loanNumber+' · '+routeLabel(loan);window.scrollTo({top:0,behavior:'smooth'});
+}
+function cancelEdit(){currentEditingId=null;for(const id of ['lenderId','borrowerId','amount','rate'])el(id).value='';el('rateType').value='month';el('startDate').value=getTodayInputStr();el('saveBtn').textContent='Create New Loan';el('cancelBtn').style.display='none';el('edit-banner').style.display='none';}
+function deleteRecord(id){
+  if(!confirm('Delete this loan and its payments? The people will remain in the directory.'))return;
+  mutate(data=>{data.loans=data.loans.filter(l=>l.id!==id);data.payments=data.payments.filter(p=>p.loanId!==id);},()=>{if(currentEditingId===id)cancelEdit();});
+}
+function openPaymentModal(id){
+  const loan=state.loans.find(l=>l.id===id);if(!loan)return;
+  activePaymentLoanId=id;el('pay-borrower-name').textContent=loan.loanNumber+' · '+routeLabel(loan);
+  el('pay-date').value=getTodayInputStr();for(const id of ['pay-int','pay-prin','pay-note'])el(id).value='';
+  el('paymentModal').style.display='flex';
+}
+function savePayment(){
+  const loanId=activePaymentLoanId;
+  const p={id:uuid(),loanId,date:el('pay-date').value,interestPaid:Number(el('pay-int').value||0),
+    principalPaid:Number(el('pay-prin').value||0),note:el('pay-note').value.trim()};
+  mutate(data=>{
+    validatePayment(data,p);
+    if(p.date>getTodayInputStr())throw Error('Payment cannot be in the future.');
+    const loan=data.loans.find(l=>l.id===loanId);
+    const total=loanPayments(loanId,data).reduce((n,r)=>n+Math.round(r.principalPaid*100),0)+Math.round(p.principalPaid*100);
+    if(total>Math.round(loan.amount*100))throw Error('Principal payment exceeds outstanding principal.');
+    data.payments.push(p);
+  },()=>closeModal('paymentModal'));
+}
+function closeModal(id){el(id).style.display='none';}
+function openLedgerModal(id){
+  const loan=state.loans.find(l=>l.id===id);if(!loan)return;
+  activePaymentLoanId=id;
+  const summary=getLoanSummary(fullLoan(loan));
+  el('ledg-borrower-name').textContent=loan.loanNumber+' · '+routeLabel(loan);
+  for(const [key,value] of Object.entries({'ledg-init-prin':loan.amount,'ledg-curr-prin':summary.currentPrincipal,'ledg-accrued':summary.totalInterestAccrued,'ledg-paid':summary.totalInterestPaid}))el(key).textContent=formatCurrency(value);
+  el('ledg-due').textContent=summary.interestDue<0?'Excess: '+formatCurrency(-summary.interestDue):formatCurrency(summary.interestDue);
+  const box=el('ledg-transactions');box.replaceChildren();
+  for(const p of [...loanPayments(id)].sort((a,b)=>b.date.localeCompare(a.date))){
+    const div=node('div','txn-item'),head=node('div','txn-header'),body=node('div','txn-body');
+    head.append(node('span','',formatShortDate(p.date)),button('Delete','txn-delete',()=>deletePayment(id,p.id)));
+    body.append(node('span','txn-note',p.note||'Payment'),node('span','',formatCurrency(p.principalPaid)+' principal · '+formatCurrency(p.interestPaid)+' interest'));
+    div.append(head,body);box.append(div);
+  }
+  if(!box.childElementCount)box.append(node('p','muted','No payments recorded.'));
+  el('ledgerModal').style.display='flex';
+}
+function deletePayment(loanId,id){
+  if(!confirm('Remove this transaction?'))return;
+  mutate(data=>{data.payments=data.payments.filter(p=>!(p.id===id&&p.loanId===loanId));},()=>openLedgerModal(loanId));
+}
+function loadHistory(){
+  const box=el('history-list');box.replaceChildren();
+  const query=normalName(el('searchFilter').value), person=el('person-filter').value;
+  el('role-filter').disabled=!person;
+  const direction=el('role-filter').value;
+  const loans=[...state.loans].filter(l=>{
+    const a=personById(l.lenderId),b=personById(l.borrowerId);
+    const matchPerson=!person||(direction!=='borrowed'&&l.lenderId===person)||(direction!=='lent'&&l.borrowerId===person);
+    return matchPerson&&[l.loanNumber,a?.name,a?.mobile,b?.name,b?.mobile].some(v=>normalName(v||'').includes(query));
+  }).sort((a,b)=>b.createdAt-a.createdAt);
+  if(!loans.length){box.append(node('p','muted',state.loans.length?'No matching loans.':'No loans saved yet. Add people then create a loan.'));return;}
+  for(const loan of loans) {
+    const summary=getLoanSummary(fullLoan(loan));
+    const card=node('div','history-card'),top=node('div','history-card-top'),t=node('div','history-card-title');
+    t.append(node('span','history-card-name',routeLabel(loan)),node('span','history-card-loan-id',loan.loanNumber),node('span','history-card-sub','Started: '+formatShortDate(loan.startDate)));
+    if(loan.lenderId===LEGACY_LENDER_ID)t.append(node('span','legacy-warning','Assign the original lender in Edit Details.'));
+    top.append(t);
+    const grid=node('div','history-grid');
+    for(const [label,value] of [['Initial Prin.',formatCurrency(loan.amount)],['Current Balance',formatCurrency(summary.currentPrincipal)],['Rate',loan.rate+'% / '+(loan.rateType==='month'?'mo':'yr')],['Interest Pending',formatCurrency(summary.interestDue)]])
+    {const item=node('div','grid-item');item.append(node('span','grid-label',label),node('span','grid-value',value));grid.append(item);}
+    const main=node('div','card-actions-main'),sub=node('div','card-actions-sub');
+    main.append(button('Add Payment','btn-pay',()=>openPaymentModal(loan.id)),button('View Ledger','btn-ledger',()=>openLedgerModal(loan.id)));
+    sub.append(button('Edit Details','btn-edit',()=>editRecord(loan.id)),button('Delete','btn-delete',()=>deleteRecord(loan.id)));
+    card.append(top,grid,main,sub);box.append(card);
+  }
+}
+async function exportCSV(){
+  if(!database||busy)return;
+  try{
+    const fresh=await transact(database);
+    if(!fresh.persons.length&&!fresh.loans.length)return alert('No data to export.');
+    const url=URL.createObjectURL(new Blob([encodeBackup(fresh)],{type:'text/csv;charset=utf-8'}));
+    const a=node('a');a.href=url;a.download='Loan_Ledger_Backup_v2.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch(e){alert(e.message);}
+}
+async function handleImport(event){
+  const file=event.target.files[0];event.target.value='';if(!file||busy)return;
+  if(file.size>20*1024*1024)return alert('Backup too large (20 MB maximum).');
+  try{
+    const parsed=decodeBackup(await file.text());
+    if(!confirm('Merge this backup? Matching IDs must be identical; conflicts will abort without overwriting existing records.'))return;
+    mutate(data=>mergeSnapshots(data,parsed.data||legacyToSnapshot(parsed.legacy,data.persons)));
+  }catch(e){alert('Backup not imported: '+e.message);}
+}
+async function initialize(){
+  el('startDate').value=getTodayInputStr();
+  setBusy(true);
+  try{
+    database=await openDatabase();state=await migrateLegacy(database);
+    renderAll();
+    if(state.loans.some(l=>l.lenderId===LEGACY_LENDER_ID))notify('Existing loans imported. Review and assign their original lender; original LocalStorage backup retained.');
+    else notify('IndexedDB ready. Records stay on this device.');
+    window.addEventListener('focus',refresh);
+  }catch(error){
+    if(database)database.close();database=null;
+    notify('Storage unavailable: '+error.message+' Original local records were not removed.',true);
+  }finally{setBusy(false);}
+}
+window.onload=initialize;

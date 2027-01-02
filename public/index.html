@@ -19,6 +19,17 @@
   <p id="pwa-status" role="status" hidden></p>
 </div></header>
 <main>
+<div id="storage-status" class="storage-ok" role="status">Opening local database…</div>
+<section class="app-container" aria-labelledby="people-title">
+  <h2 id="people-title">People directory</h2>
+  <p class="muted">Add a person once, then select them as a lender or borrower on any loan.</p>
+  <div class="form-grid">
+    <div class="form-group"><label for="person-name">Person name</label><input id="person-name" placeholder="Full name" maxlength="200"></div>
+    <div class="form-group"><label for="person-mobile">Mobile (optional)</label><input id="person-mobile" type="tel" inputmode="tel" maxlength="10" placeholder="10-digit number"></div>
+  </div>
+  <div class="form-actions"><button id="person-save" class="calculate-btn" type="button" onclick="savePerson()" disabled>Add person</button><button id="person-cancel" type="button" class="cancel-btn" onclick="cancelPersonEdit()" hidden>Cancel</button></div>
+  <div id="people-list" class="people-list"></div>
+</section>
 
 
 <div class="app-container">
@@ -28,16 +39,13 @@
   
   <div class="form-grid">
   <div class="form-group">
-    <label for="name">Borrower Name</label>
-    <input type="text" id="name" placeholder="Enter full name" required>
+    <label for="lenderId">Lender (gives money)</label>
+    <select id="lenderId" required><option value="">Select person</option></select>
   </div>
-
-
   <div class="form-group">
-    <label for="mobile">Mobile Number</label>
-    <input type="tel" id="mobile" placeholder="10-digit mobile number" pattern="[0-9]{10}" maxlength="10" required>
+    <label for="borrowerId">Borrower (receives money)</label>
+    <select id="borrowerId" required><option value="">Select person</option></select>
   </div>
-
 
   <div class="form-group">
     <label for="amount">Initial Principal (₹)</label>
@@ -71,7 +79,7 @@
     Monthly interest: one month completes on the original start date each month (or the last day if shorter). Partial months are prorated by actual cycle days. This calculation also applies to saved monthly loans; review updated balances before settlement. Annual interest remains based on 365 days.
   </p>
   <div class="form-actions">
-    <button id="saveBtn" class="calculate-btn" onclick="createOrUpdateLoan()">Create New Loan</button>
+    <button id="saveBtn" disabled class="calculate-btn" onclick="createOrUpdateLoan()">Create New Loan</button>
     <button id="cancelBtn" class="cancel-btn" onclick="cancelEdit()" style="display:none;">Cancel</button>
   </div>
 </div>
@@ -82,13 +90,17 @@
     <h3>Active Loans</h3>
     <div style="display:flex; gap:0.5rem;">
         <input type="file" id="importCsv" accept=".csv" style="display:none;" onchange="handleImport(event)">
-        <button class="btn-import" onclick="document.getElementById('importCsv').click()">Import CSV</button>
-        <button class="btn-export" onclick="exportCSV()">Export CSV</button>
+        <button id="import-btn" disabled class="btn-import" onclick="document.getElementById('importCsv').click()">Import CSV</button>
+        <button id="export-btn" disabled class="btn-export" onclick="exportCSV()">Export CSV</button>
     </div>
   </div>
   
-  <input type="text" id="searchFilter" class="search-bar" placeholder="🔍 Search by Borrower Name or Mobile..." onkeyup="loadHistory()">
+  <input type="text" id="searchFilter" class="search-bar" placeholder="Search lender, borrower, mobile or loan ID" oninput="loadHistory()">
   
+  <div class="row-group relationship-filters">
+    <div><label for="person-filter">Person</label><select id="person-filter" onchange="loadHistory()"><option value="">All people</option></select></div>
+    <div><label for="role-filter">Loan relationship</label><select id="role-filter" onchange="loadHistory()"><option value="all">Both roles</option><option value="lent">Lent by person</option><option value="borrowed">Borrowed by person</option></select></div>
+  </div>
   <div id="history-list"></div>
 </div>
 
@@ -173,7 +185,7 @@
   <img src="./icon-192.png" alt="" width="56" height="56" class="install-icon">
   <h2 id="install-title">Install Loan Ledger</h2>
   <p id="install-instructions"></p>
-  <p class="install-note">Your saved loans stay in this browser/device. Export backups regularly.</p>
+  <p class="install-note">Your saved loans stay in this browser/device (IndexedDB). Export backups regularly.</p>
   <div class="form-actions">
     <button id="install-confirm" class="calculate-btn" type="button">Install app</button>
     <button id="install-dismiss" class="cancel-btn" type="button">Not now</button>
