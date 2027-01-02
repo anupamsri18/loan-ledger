@@ -25,6 +25,8 @@ Baseline: the existing 857-line HTML/CSS/Vanilla JS Loan Manager and styled deri
 | P2 | Hosted accounts, cross-device sync, server-side reconciliation, role-based workspace, notifications | Requires authenticated backend, tenant isolation, recovery infrastructure |
 | P3 | Payment provider integrations, delegated staff roles, native apps, advanced reporting | Separate product/security/compliance assessment before money movement |
 
+Monthly interest uses original-start-date calendar anniversaries, clamped to month end if necessary, with partial cycles prorated by actual cycle days. Annual interest retains a 365-day basis. The beta recalculates saved monthly balances; see the LLD for policy and migration limitations.
+
 For MVP exclude compounding, automatic EMI amortization, penalties and variable-rate contracts unless separately specified and validated. A due date is a contractual milestone, not an automatic stop to interest; default accrue until settlement under the agreed policy, with an explicit as-of/settlement date.
 
 ## 3. Architecture context and components

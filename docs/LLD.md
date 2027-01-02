@@ -45,17 +45,17 @@ erDiagram
 
 ## 3. Calculation policy (must be approved before launch)
 
-Preserve the current reducing-balance simple interest convention: fixed 30-day monthly basis and 365-day yearly basis. It is not calendar-month prorating, compounding, or EMI amortization. Use half-open intervals [start, end), no interest on same date, no future payment included as of today. Payment effective date reduces principal for following accrual interval starting on that date. Sort by effectiveDate then stable sequence, and use a deterministic asOfDate; elapsed days = dayNumber(asOf) - dayNumber(start), clamped at zero. Optional dueDate produces read-only contract duration and overdue flag, not automatic accrual cutoff. Settlement stops accrual once principal reaches zero; outstanding unpaid interest remains due without interest-on-interest. Backdated entry requires replay and confirmation; prevent future payments and payment before start. For legacy records with materially different date outcomes, show preview and obtain user confirmation; preserve an original backup.
+Updated monthly policy: reducing-balance simple interest uses anniversaries anchored to the original loan start date; each completed cycle is exactly one month. If the target month lacks the original date, use its last day, then return to the original date in subsequent months. Partial cycles accrue elapsed calendar days divided by actual cycle days. The 365-day yearly basis remains unchanged. Payments do not reset the anniversary. This is not compounding or EMI amortization. Use half-open intervals [start, end), no interest on same date, no future payment included as of today. Payment effective date reduces principal for following accrual interval starting on that date. Sort by effectiveDate then stable sequence, and use a deterministic asOfDate; elapsed days = dayNumber(asOf) - dayNumber(start), clamped at zero. Optional dueDate produces read-only contract duration and overdue flag, not automatic accrual cutoff. Settlement stops accrual once principal reaches zero; outstanding unpaid interest remains due without interest-on-interest. Backdated entry requires replay and confirmation; prevent future payments and payment before start. The beta applies the requested calendar-month policy to saved monthly loans too, without rewriting stored principal/payment records. Notify users and review recalculated balances against original agreements before settlement; preserve original backup and calculation policy in the hardened migration.
 
 Money:
 - principal = initial principal minus net principal payments.
-- exact interval interest in paise = principalPaise × rateBps × days / (10,000 × 30 or 365).
-- Sum intervals exactly with BigInt rational arithmetic; for mixed month/year basis use common denominator 10,000 × lcm(30,365) = 21,900,000. Round final cumulative accrued amount half-up to nearest paise, not each segment; specify half-up behavior and verify tests. Use integer division and safe conversion at boundary; no BigInt directly in JSON. If statement cutoffs need posted interest, define posting/rounding policy explicitly before adding.
+- exact interval interest in paise = principalPaise × rateBps × days / (10,000 × actual anniversary-cycle days for monthly, or 10,000 × 365 for yearly). Split intervals at anniversary boundaries or subtract cumulative calendar-month units.
+- Sum intervals exactly with BigInt rational arithmetic; use common denominator 10,000 × lcm(28,29,30,31,365) or reduce rational terms. Round final cumulative accrued amount half-up to nearest paise, not each segment; specify half-up behavior and verify tests. Use integer division and safe conversion at boundary; no BigInt directly in JSON. If statement cutoffs need posted interest, define posting/rounding policy explicitly before adding.
 - netInterestPaid = sum payment interest minus reversed interest; pending = max(0, accrued - paid); credit = max(0, paid - accrued).
 - total payable = outstandingPrincipal + pending (credit reported separately; no automatic offset); net settlement amount if explicitly authorized can apply credit via separate audited allocation/adjustment. Do not hide excess payments.
 - Rate annual equivalent is nominal (monthly × 12); not an APR disclosure.
 
-Example: ₹100,000 at 2% monthly; day 30 principal payment ₹20,000 and interest payment ₹2,000; at day 60 accrued = ₹2,000 + ₹1,600 = ₹3,600, paid = ₹2,000, pending ₹1,600, outstanding principal ₹80,000, total payable ₹81,600.
+Example: ₹100,000 at 2% monthly; first monthly anniversary principal payment ₹20,000 and interest payment ₹2,000; at the second anniversary accrued = ₹2,000 + ₹1,600 = ₹3,600, paid = ₹2,000, pending ₹1,600, outstanding principal ₹80,000, total payable ₹81,600.
 
 Replay pseudocode:
 ```text
@@ -145,7 +145,7 @@ Service worker caches shell/static assets only; no financial data in Cache Stora
 | Test | Expected |
 |---|---|
 | Same-day start/as-of | 0 interest |
-| 30 days ₹1 lakh at 2% monthly | ₹2,000 |
+| One calendar month ₹1 lakh at 2% monthly | ₹2,000 |
 | 365 days ₹1 lakh at 12% annual | ₹12,000 |
 | Partial principal repayment example above | ₹81,600 payable |
 | Leap date, month boundary, time zone and DST | Exact integer calendar-day difference |
@@ -167,4 +167,4 @@ Unit tests: monetary arithmetic and dates, interest/replay, schema validators, l
 
 ## 10. Decisions and open questions
 
-Proposed fixed day bases preserve the intended current formula but correct time-of-day/rounding errors; obtain owner approval for actual loan agreements. Decide whether due date is optional, whether to permit interest prepayments, correction vs write-off/waiver, whether any compound contracts must be supported, retention policy, supported device/browser matrix, export encryption/passphrase recovery and launch jurisdiction. This specification is not an implemented upgrade, measured performance result, or legal/compliance certification.
+Calendar-anniversary monthly counting is owner-requested; partial-cycle proration and month-end clamping are implementation assumptions. Verify the calculation basis against actual loan agreements; full money precision and migration controls remain planned. Decide whether due date is optional, whether to permit interest prepayments, correction vs write-off/waiver, whether any compound contracts must be supported, retention policy, supported device/browser matrix, export encryption/passphrase recovery and launch jurisdiction. This specification is not an implemented upgrade, measured performance result, or legal/compliance certification.

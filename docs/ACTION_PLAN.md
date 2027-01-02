@@ -30,7 +30,7 @@ Use 1–2 week sprints; re-estimate after inspecting code, agreeing financial po
 
 | ID | Work item | Deliverables / acceptance criteria | Depends on |
 |---|---|---|---|
-| LL-01 | Approve contract math and financial policies | Record ADR for reducing-balance simple interest, monthly 30-day/yearly 365-day basis, half-open dates, rounding, excess-interest credit, settlement, backdating and correction; decide optional due date and legacy compound handling; owner signs off. | — |
+| LL-01 | Approve contract math and financial policies | Record ADR for reducing-balance simple interest, monthly calendar-anniversary/yearly 365-day basis, half-open dates, rounding, excess-interest credit, settlement, backdating and correction; decide optional due date and legacy compound handling; owner signs off. | — |
 | LL-02 | Pure calculation engine and calendar | Integer paise/bps; BigInt rational accrual, round once; deterministic as-of date and ordered replay. Start/end calendar, read-only calculated elapsed/contract days, reject invalid ranges, support monthly/yearly rate, explain policy. Golden and edge cases pass. | LL-01 |
 | LL-03 | Modularize front end | Preserve existing blue mobile UI; separate UI, application, domain, repositories, migration/backup; align LLD under public/; no runtime framework or secret in assets; smoke tests still pass. | LL-01 |
 | LL-04 | Validation and safe rendering | Reject invalid amounts/precision, dates, overprincipal, unsafe inputs, future payments; render text safely; escape export formulas; strict import limits/schema; remove inline handlers and unsafe HTML; add CSP and security headers. Security tests pass. | LL-02,03 |
@@ -78,7 +78,7 @@ Choose a modular monolith (proposed Python FastAPI or Node.js) and managed Postg
 
 ## 7. Test and release gates
 
-- **Financial correctness:** 100% golden cases. ₹100,000 at 2% monthly for 30 days = ₹2,000; ₹100,000 at 12% annual for 365 days = ₹12,000; with ₹20,000 principal + ₹2,000 interest paid on day 30, day 60 payable = ₹81,600. Verify zero days, leap/year/month boundaries, as-of cutoff, rounding, reversals, backdating, credits and settlement.
+- **Financial correctness:** 100% golden cases. ₹100,000 at 2% monthly for one calendar month = ₹2,000; ₹100,000 at 12% annual for 365 days = ₹12,000; with ₹20,000 principal + ₹2,000 interest paid on first anniversary, second anniversary payable = ₹81,600. Verify zero days, leap/year/month boundaries, as-of cutoff, rounding, reversals, backdating, credits and settlement.
 - **Reliability:** atomic save/import, retries and duplicate submissions, concurrent tab version checks, interrupted imports, failure/quota injection, upgrade/restore with real browser IndexedDB.
 - **Security:** XSS, formula injection, malicious backup/schema and limits, CSP, no secrets/borrower data committed; dependency and privacy checks.
 - **Compatibility:** agreed Android Chrome, iOS Safari and desktop Chrome/Edge/Firefox matrix; responsive/accessibility checks, calendar picker, offline reload and update flows.
@@ -108,3 +108,5 @@ Choose a modular monolith (proposed Python FastAPI or Node.js) and managed Postg
 | Scope creep and premature distributed architecture | Keep P1–P3 out of MVP, choose cloud only after adoption and approved design |
 
 **Next work:** LL-01 (policy ADR), LL-02/03 (domain engine and modularization), then LL-04/05. Do not enable production use with real financial records until the M3 gate is met.
+
+**Calendar calculation update:** Monthly calendar anniversaries (including month-end clamping and partial-cycle proration) are implemented in the beta and covered by regression tests. The yearly basis remains 365 days. LL-01 and LL-02 remain open for complete policy sign-off, integer monetary arithmetic and other acceptance criteria. Saved monthly loan summaries use the new calculation; review before settlement.
