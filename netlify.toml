@@ -1,9 +1,11 @@
 [build]
-  command = "node --check public/app.js && node --check public/pwa.js && node --check public/sw.js && node --test tests/smoke.test.cjs && node prepare-pwa.cjs"
+  command = "node configure-auth.cjs && node --check public/auth.js && node --check public/app.js && node --check public/pwa.js && node --check public/sw.js && node --test tests/*.test.cjs && node prepare-pwa.cjs"
   publish = "public"
 
 [build.environment]
   NODE_VERSION = "22"
+  # Only these two deliberately public browser identifiers may appear in the static bundle.
+  SECRETS_SCAN_OMIT_KEYS = "SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY"
 
 [[headers]]
   for = "/*"

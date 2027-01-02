@@ -4,7 +4,7 @@ const RELEASE = 'dev-v1';
 const CACHE_PREFIX = 'loan-ledger-shell-';
 const CACHE_NAME = CACHE_PREFIX + RELEASE;
 const SHELL = [
-  './', './index.html', './styles.css', './app.js', './pwa.js',
+  './', './index.html', './styles.css', './app.js', './auth.js', './auth-config.js', './pwa.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png'
 ].map(path => new URL(path, self.registration.scope).href);
 const HOME = SHELL[0];

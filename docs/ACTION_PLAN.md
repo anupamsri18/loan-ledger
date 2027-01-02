@@ -1,5 +1,7 @@
 # Loan Ledger — implementation action plan
 
+> **Feature 03 update:** [AUTH.md](AUTH.md) specifies the implemented Supabase Auth, PostgreSQL schema, server-enforced RBAC, migration, offline-cache and verification policy. It supersedes local-only architecture/storage assumptions below.
+
 **Status:** Proposed backlog · **Baseline:** c51fec7 · **Owner:** Product/engineering owner  
 **Scope:** Harden the existing mobile-first local ledger, then evolve to a cloud-enabled product.
 See [HLD](HLD.md) and [LLD](LLD.md) for detailed designs. This backlog is not evidence of implementation or production readiness.

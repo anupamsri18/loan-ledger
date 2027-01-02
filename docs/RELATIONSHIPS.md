@@ -1,5 +1,7 @@
 # People and directed loan relationships
 
+> **Feature 03 update:** [AUTH.md](AUTH.md) specifies the implemented Supabase Auth, PostgreSQL schema, server-enforced RBAC, migration, offline-cache and verification policy. It supersedes local-only architecture/storage assumptions below.
+
 **Feature 02 — MVP implementation and verification** | 2 January 2027
 
 ## Business rule

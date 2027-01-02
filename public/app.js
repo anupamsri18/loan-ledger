@@ -4,7 +4,15 @@ let currentEditingId = null;
 let activePaymentLoanId = null;
 let currentEditingPersonId = null;
 let state = {persons:[], loans:[], payments:[], meta:[]};
-let database = null;
+let database = null; // old local database, only for explicit migration
+let account = null;
+let authMode = "login";
+let recoveryToken = null;
+const auth = () => window.LoanAuth;
+const isStaff = () => auth().staff(account);
+const isAdmin = () => auth().role(account,"admin");
+const writer = () => isStaff()||auth().role(account,"lender");
+const onlineWriter = () => writer()&&!auth().offline&&navigator.onLine;
 let busy = false;
 const LEGACY_LENDER_ID = 'legacy-lender-unassigned';
 const DB_NAME = 'loanLedgerRelationships';
@@ -328,19 +336,74 @@ function notify(text,error=false) {
 }
 function setBusy(value) {
   busy=value;
-  for(const id of ['saveBtn','person-save','import-btn','export-btn'])el(id).disabled=value||!database;
+  el('saveBtn').disabled=value||!onlineWriter();
+  el('person-save').disabled=value||!onlineWriter();
+  el('import-btn').disabled=value||!isStaff()||auth().offline||!navigator.onLine;
+  el('export-btn').disabled=value||!account?.active||auth().offline;
+}
+function clearLedger(){
+  state={persons:[],loans:[],payments:[],meta:[]};account=null;
+  closeModal('paymentModal');closeModal('ledgerModal');
+  el('ledger-panel').hidden=true;el('account-panel').hidden=true;
+  el('admin-users').replaceChildren();el('people-list').replaceChildren();el('history-list').replaceChildren();
+  el('ledg-transactions').replaceChildren();el('pay-borrower-name').textContent='';el('ledg-borrower-name').textContent='';
+  cancelEdit();cancelPersonEdit();setBusy(false);
+}
+function accountView(){
+  el('auth-panel').hidden=true;el('account-panel').hidden=false;
+  el('account-email').textContent=account.email;
+  el('account-roles').textContent=account.active?account.roles.join(' · ').toUpperCase():'PENDING APPROVAL';
+  el('account-status').textContent=account.active?(auth().offline?'Offline — cached records only. Reconnect to make changes.':'Connected · PostgreSQL is the source of truth.'):'Your account is registered. Ask an administrator to approve it and link your person record.';
+  el('ledger-panel').hidden=!account.active;
+  el('admin-panel').hidden=!isAdmin()||auth().offline;
+  el('person-form').hidden=!writer()||auth().offline;
+  el('loan-form').hidden=!writer()||auth().offline;
+  el('legacy-copy').hidden=!isStaff()||auth().offline;
+  el('legacy-export').hidden=!isStaff()||auth().offline;
+  renderAll();setBusy(false);
+}
+async function loadCloud(){
+  const user=auth().userId;let ctx,data;
+  try{
+    ctx=await auth().context();
+    if(ctx.active)data=await auth().rpc('ll_snapshot');
+    auth().markOnline();
+  }catch(error){
+    // Never fall back to cached data after a permission, token or server rejection.
+    if(error.status!==0)throw error;
+    const cached=await auth().cacheRead();ctx=cached.ctx;data=cached.data;
+  }
+  if(user!==auth().userId)return;
+  account=ctx;state=data||{persons:[],loans:[],payments:[],meta:[]};
+  if(ctx.active)validateSnapshot(state,{legacy:true});
+  let cacheFailed=false;
+  if(ctx.active&&!auth().offline)try{await auth().cacheWrite(ctx,state);}catch{cacheFailed=true;}
+  if(user!==auth().userId)return;
+  accountView();notify(cacheFailed?'Online records loaded; offline cache unavailable.':auth().offline?'Read-only encrypted offline snapshot.':'Synchronized with PostgreSQL.');
+  if(isAdmin()&&!auth().offline)await loadUsers();
 }
 async function mutate(fn,onSuccess) {
-  if(!database||busy)return;
-  setBusy(true);
-  try {state=await transact(database,fn);renderAll();if(onSuccess)onSuccess();notify('Saved on this device.');}
-  catch(error){notify(error.message||'Unable to save.',true);alert(error.message||'Unable to save.');}
+  if(busy||!onlineWriter()){alert('Sign in with write access and reconnect to save.');return;}
+  setBusy(true);const user=auth().userId;
+  try{
+    const draft=structuredClone(state);
+    fn(draft);validateSnapshot(draft,{legacy:true});
+    const changes=auth().diff(state,draft);
+    const data=await auth().rpc('ll_apply',{expected_revision:state.revision,changes});
+    if(user!==auth().userId)return;
+    state=data;
+    let cacheFailed=false;try{await auth().cacheWrite(account,state);}catch{cacheFailed=true;}
+    if(user!==auth().userId)return;
+    renderAll();if(onSuccess)onSuccess();notify(cacheFailed?'Saved on server. Offline cache unavailable.':'Saved and synchronized.');
+  }catch(error){if(user===auth().userId){notify(error.message||'Unable to save.',true);alert(error.message||'Unable to save. Refresh before retrying.');}}
   finally{setBusy(false);}
 }
 async function refresh() {
-  if(!database||busy)return;
-  try {state=await transact(database);renderAll();}
-  catch(error){notify(error.message||'Unable to load records.',true);}
+  if(!auth().userId||busy)return;
+  setBusy(true);
+  try{await loadCloud();}
+  catch(error){clearLedger();el('auth-panel').hidden=false;el('auth-status').textContent=error.message||'Sign in again.';await auth().logout();}
+  finally{setBusy(false);}
 }
 function fillPeople() {
   const ids=['lenderId','borrowerId','person-filter'];
@@ -350,6 +413,7 @@ function fillPeople() {
     const persons=[...state.persons].sort((a,b)=>a.name.localeCompare(b.name));
     for(const p of persons) {
       if(p.id===LEGACY_LENDER_ID&&id==='borrowerId')continue;
+      if(id==='lenderId'&&!isStaff()&&p.id!==account?.personId)continue;
       select.append(new Option(p.name+(p.mobile?' · '+p.mobile:''),p.id));
     }
     if([...select.options].some(o=>o.value===previous))select.value=previous;
@@ -365,7 +429,7 @@ function renderPeople() {
     details.append(node('strong','',p.name),node('span','muted',p.mobile||'No mobile number'));
     details.append(node('span','person-balance',`Outstanding lent ${formatCurrency(sums.lent)} (${sums.lendingCount} loans) · Outstanding borrowed ${formatCurrency(sums.borrowed)} (${sums.borrowingCount} loans)`));
     row.append(details);
-    if(p.id!==LEGACY_LENDER_ID)row.append(button('Edit','btn-edit',()=>editPerson(p.id)));
+    if(p.id!==LEGACY_LENDER_ID&&isStaff()&&!auth().offline)row.append(button('Edit','btn-edit',()=>editPerson(p.id)));
     row.append(button('View loans','btn-import',()=>{el('person-filter').value=p.id;loadHistory();el('history-section').scrollIntoView({behavior:'smooth'});}));
     box.append(row);
   }
@@ -445,7 +509,7 @@ function openLedgerModal(id){
   const box=el('ledg-transactions');box.replaceChildren();
   for(const p of [...loanPayments(id)].sort((a,b)=>b.date.localeCompare(a.date))){
     const div=node('div','txn-item'),head=node('div','txn-header'),body=node('div','txn-body');
-    head.append(node('span','',formatShortDate(p.date)),button('Delete','txn-delete',()=>deletePayment(id,p.id)));
+    head.append(node('span','',formatShortDate(p.date)));
     body.append(node('span','txn-note',p.note||'Payment'),node('span','',formatCurrency(p.principalPaid)+' principal · '+formatCurrency(p.interestPaid)+' interest'));
     div.append(head,body);box.append(div);
   }
@@ -477,22 +541,24 @@ function loadHistory(){
     for(const [label,value] of [['Initial Prin.',formatCurrency(loan.amount)],['Current Balance',formatCurrency(summary.currentPrincipal)],['Rate',loan.rate+'% / '+(loan.rateType==='month'?'mo':'yr')],['Interest Pending',formatCurrency(summary.interestDue)]])
     {const item=node('div','grid-item');item.append(node('span','grid-label',label),node('span','grid-value',value));grid.append(item);}
     const main=node('div','card-actions-main'),sub=node('div','card-actions-sub');
-    main.append(button('Add Payment','btn-pay',()=>openPaymentModal(loan.id)),button('View Ledger','btn-ledger',()=>openLedgerModal(loan.id)));
-    sub.append(button('Edit Details','btn-edit',()=>editRecord(loan.id)),button('Delete','btn-delete',()=>deleteRecord(loan.id)));
+    if(!auth().offline&&auth().canLend(account,loan.lenderId))main.append(button('Add Payment','btn-pay',()=>openPaymentModal(loan.id)));
+    main.append(button('View Ledger','btn-ledger',()=>openLedgerModal(loan.id)));
+    if(!auth().offline&&!loanPayments(loan.id).length&&auth().canLend(account,loan.lenderId))sub.append(button('Edit Details','btn-edit',()=>editRecord(loan.id)));
+    if(!auth().offline&&!loanPayments(loan.id).length&&isStaff())sub.append(button('Delete','btn-delete',()=>deleteRecord(loan.id)));
     card.append(top,grid,main,sub);box.append(card);
   }
 }
 async function exportCSV(){
-  if(!database||busy)return;
+  if(!account?.active||busy||auth().offline)return;
   try{
-    const fresh=await transact(database);
+    const fresh=await auth().rpc('ll_snapshot');
     if(!fresh.persons.length&&!fresh.loans.length)return alert('No data to export.');
     const url=URL.createObjectURL(new Blob([encodeBackup(fresh)],{type:'text/csv;charset=utf-8'}));
     const a=node('a');a.href=url;a.download='Loan_Ledger_Backup_v2.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(e){alert(e.message);}
 }
 async function handleImport(event){
-  const file=event.target.files[0];event.target.value='';if(!file||busy)return;
+  const file=event.target.files[0];event.target.value='';if(!file||busy||!isStaff()||auth().offline)return;
   if(file.size>20*1024*1024)return alert('Backup too large (20 MB maximum).');
   try{
     const parsed=decodeBackup(await file.text());
@@ -500,18 +566,77 @@ async function handleImport(event){
     mutate(data=>mergeSnapshots(data,parsed.data||legacyToSnapshot(parsed.legacy,data.persons)));
   }catch(e){alert('Backup not imported: '+e.message);}
 }
+function showAuthMode(mode){
+ authMode=mode;el('auth-title').textContent=mode==='signup'?'Create your account':mode==='recover'?'Reset your password':mode==='reset'?'Choose a new password':'Sign in to Loan Ledger';
+ el('auth-submit').textContent=mode==='signup'?'Sign up':mode==='recover'?'Send reset email':mode==='reset'?'Update password':'Sign in';
+ el('auth-email').parentElement.hidden=mode==='reset';el('auth-email').required=mode!=='reset';
+ el('auth-password').parentElement.hidden=mode==='recover';el('auth-password').required=mode!=='recover';
+ el('auth-password').autocomplete=mode==='login'?'current-password':'new-password';
+ el('auth-password').minLength=mode==='login'?1:12;
+ el('auth-signup').textContent=mode==='login'?'Create account':'Back to sign in';el('auth-forgot').hidden=mode!=='login';
+ el('auth-password').value='';
+}
+async function submitAuth(event){
+ event.preventDefault();const email=el('auth-email').value.trim(),password=el('auth-password').value;
+ el('auth-submit').disabled=true;el('auth-status').textContent='Please wait…';
+ try{
+  if(authMode==='signup'){await auth().signup(email,password);showAuthMode('login');el('auth-status').textContent='Check your email to confirm your account, then sign in. Administrator approval is required.';}
+  else if(authMode==='recover'){await auth().recover(email);showAuthMode('login');el('auth-status').textContent='If the account exists, a reset link has been sent.';}
+  else if(authMode==='reset'){await auth().reset(recoveryToken,password);recoveryToken=null;showAuthMode('login');el('auth-status').textContent='Password updated. Sign in again.';}
+  else {await auth().login(email,password);await loadCloud();}
+ }catch(e){el('auth-status').textContent=e.message||'Authentication failed.';}
+ finally{el('auth-password').value='';el('auth-submit').disabled=!auth().configured;}
+}
+async function signOut(){
+ clearLedger();el('auth-panel').hidden=false;showAuthMode('login');el('auth-status').textContent='Signed out.';await auth().logout();
+}
+async function loadUsers(){
+ if(!isAdmin()||auth().offline)return;
+ const user=auth().userId;const box=el('admin-users');
+ try{
+ const users=await auth().rpc('ll_admin_users');if(auth().userId!==user||!isAdmin())return;
+ box.replaceChildren();
+ for(const u of users){const row=node('div','admin-user');row.append(node('strong','',u.email));
+ if(u.userId===user){row.append(node('p','muted','Your account · '+u.roles.join(', ')));box.append(row);continue;}
+ const enabled=node('input');enabled.type='checkbox';enabled.checked=u.active;const activeLabel=node('label');activeLabel.append(enabled,document.createTextNode('Active'));row.append(activeLabel);
+ const choices=[];for(const role of ['admin','manager','lender','borrower']){const check=node('input');check.type='checkbox';check.checked=u.roles.includes(role);const label=node('label');label.append(check,document.createTextNode(role));row.append(label);choices.push([role,check]);}
+ const select=node('select');select.setAttribute('aria-label','Link person for '+u.email);select.append(new Option('No linked person',''));for(const p of state.persons)if(p.id!==LEGACY_LENDER_ID)select.append(new Option(p.name+(p.mobile?' · '+p.mobile:''),p.id));select.value=u.personId||'';row.append(select);
+ row.append(button('Save access','btn-import',async()=>{if(!confirm('Update access for '+u.email+'?'))return;try{await auth().rpc('ll_admin_assign',{target:u.userId,enabled:enabled.checked,person:select.value||null,roles:choices.filter(([,c])=>c.checked).map(([r])=>r)});await refresh();}catch(e){alert(e.message);}}));box.append(row);
+ }
+ }catch(e){box.textContent=e.message;}
+}
+async function legacyRecords(){
+ // Read retained same-origin IndexedDB and migrate original LocalStorage locally.
+ const db=await openDatabase();try{return await migrateLegacy(db);}finally{db.close();}
+}
+async function importLocal(){
+ if(!isStaff()||auth().offline)return;
+ try{const old=await legacyRecords();if(!old.persons.length&&!old.loans.length)return alert('No previous local records.');
+ if(!confirm('Upload '+old.persons.length+' people and '+old.loans.length+' loans to this organization’s Supabase database? Admin and manager users may access the imported data. Original local records are retained.'))return;
+ mutate(data=>mergeSnapshots(data,old));
+ }catch(e){alert(e.message);}
+}
+async function exportLocal(){
+ if(!isStaff()||auth().offline)return;
+ try{const old=await legacyRecords();const url=URL.createObjectURL(new Blob([encodeBackup(old)],{type:'text/csv;charset=utf-8'}));const a=node('a');a.href=url;a.download='Loan_Ledger_Local_Backup.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){alert(e.message);}
+}
 async function initialize(){
-  el('startDate').value=getTodayInputStr();
-  setBusy(true);
-  try{
-    database=await openDatabase();state=await migrateLegacy(database);
-    renderAll();
-    if(state.loans.some(l=>l.lenderId===LEGACY_LENDER_ID))notify('Existing loans imported. Review and assign their original lender; original LocalStorage backup retained.');
-    else notify('IndexedDB ready. Records stay on this device.');
-    window.addEventListener('focus',refresh);
-  }catch(error){
-    if(database)database.close();database=null;
-    notify('Storage unavailable: '+error.message+' Original local records were not removed.',true);
-  }finally{setBusy(false);}
+ el('startDate').value=getTodayInputStr();
+ showAuthMode('login');
+ const configured=auth().configured;
+ for(const id of ['auth-submit','auth-signup','auth-forgot'])el(id).disabled=!configured;
+ el('auth-form').addEventListener('submit',submitAuth);
+ el('auth-signup').addEventListener('click',()=>showAuthMode(authMode==='login'?'signup':'login'));
+ el('auth-forgot').addEventListener('click',()=>showAuthMode('recover'));
+ el('auth-logout').addEventListener('click',signOut);el('auth-refresh').addEventListener('click',refresh);
+ el('admin-refresh').addEventListener('click',loadUsers);el('legacy-copy').addEventListener('click',importLocal);el('legacy-export').addEventListener('click',exportLocal);
+ if(!configured){el('auth-status').textContent='Authentication is not configured. Contact the application administrator.';return;}
+ const cb=auth().callback();
+ if(cb?.token){recoveryToken=cb.token;showAuthMode('reset');el('auth-status').textContent='Enter a new password.';return;}
+ if(cb?.error)el('auth-status').textContent=cb.error;else el('auth-status').textContent='Sign in with your verified email.';
+ if(auth().load())await refresh();
+ window.addEventListener('focus',refresh);window.addEventListener('online',refresh);
+ window.addEventListener('offline',()=>{if(account?.active)refresh();});
+ setInterval(()=>{if(account?.active&&auth().expiresAt<=Date.now()){if(navigator.onLine)refresh();else signOut();}},15000);
 }
 window.onload=initialize;

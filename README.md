@@ -2,15 +2,20 @@
 
 Mobile-friendly, local loan and interest management application. This repository is the existing styled prototype, packaged for static web hosting. It is a beta foundation, not the hardened MVP specified in the architecture documents.
 
+## Feature 03 — authentication
+
+[Auth, RBAC, PostgreSQL schema and deployment guide](docs/AUTH.md). Supabase Auth and PostgreSQL are now the source of truth; IndexedDB is a session-bound encrypted read-only offline cache. Public signup requires email confirmation and administrator approval. Production external email delivery requires custom SMTP.
+
 ## Stack
 
-HTML5, CSS3, Vanilla JavaScript, browser IndexedDB. No runtime dependencies, backend, credentials or third-party services required. CI and the Netlify build gate use Node.js 22.
+HTML5, CSS3, Vanilla JavaScript, Supabase Auth/PostgreSQL and browser IndexedDB. No runtime JS framework. Set public Supabase URL and publishable key using Netlify build variables or local shell environment. CI and the Netlify build gate use Node.js 22.
 
 ## Run locally
 
 From the repository root:
 
 ```sh
+node configure-auth.cjs # with SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY set
 python -m http.server 8080 --directory public
 ```
 
@@ -38,7 +43,7 @@ The existing app is dependency-free and does not need bundling. Netlify runs the
 Local preflight (same command used by Netlify):
 
 ```sh
-node --check public/app.js && node --check public/pwa.js && node --check public/sw.js && node --test tests/smoke.test.cjs && node prepare-pwa.cjs
+node configure-auth.cjs && node --check public/auth.js && node --check public/app.js && node --check public/pwa.js && node --check public/sw.js && node --test tests/*.test.cjs && node prepare-pwa.cjs
 ```
 
 This configuration does not change existing hosting visibility, guarantee deploy quotas, or certify the beta for real financial records.
@@ -52,7 +57,7 @@ This configuration does not change existing hosting visibility, guarantee deploy
 - Principal and interest repayments and transaction ledger
 - Edit/delete, search, CSV export and import
 - Installable PWA with offline app shell and browser-specific install help
-- Browser-local storage; no cloud synchronization
+- Authorized cloud records synchronized online, session-bound read-only offline cache
 
 ## Architecture and MVP roadmap
 
@@ -66,7 +71,7 @@ P0 before real-financial-data launch: correct date and money arithmetic, reject 
 
 ## Data safety
 
-Data stays in browser IndexedDB for that origin. The previous same-origin LocalStorage history is migrated once and retained unchanged; unknown lenders must be assigned explicitly. Export a v2 backup before changes or clearing browser data. Switching from a local file to a hosted URL does not automatically migrate it. Export backup from old app, use a synthetic/test import first, and verify all amounts independently. Browser storage can be cleared or lost. Do not commit borrower records or backups into GitHub. Do not use real borrower data in the beta.
+Legacy records stay in the original browser until explicitly imported by staff; new authorized records reside on the Supabase server. The previous same-origin LocalStorage history is migrated once and retained unchanged; unknown lenders must be assigned explicitly. Export a v2 backup before changes or clearing browser data. Switching from a local file to a hosted URL does not automatically migrate it. Export backup from old app, use a synthetic/test import first, and verify all amounts independently. Browser storage can be cleared or lost. Do not commit borrower records or backups into GitHub. Do not use real borrower data in the beta.
 
 ## Checks
 

@@ -1,5 +1,7 @@
 # Loan Ledger PWA — installation and verification
 
+> **Feature 03 update:** [AUTH.md](AUTH.md) specifies the implemented Supabase Auth, PostgreSQL schema, server-enforced RBAC, migration, offline-cache and verification policy. It supersedes local-only architecture/storage assumptions below.
+
 ## Install and use
 - Open the production HTTPS URL https://loan-ledger-pryj.netlify.app/ while online. The first visit presents the app's install dialog once per browser tab session. Select **Install app** when supported or use the displayed instructions. Select **Not now** to keep using the browser; the header Install app button remains available.
 - Android / Chrome or Edge: tap Install app, or use the browser menu's install/home screen option.
@@ -27,8 +29,8 @@ Use synthetic loan records only. Test Android Chrome, iOS Safari, Windows Chrome
 | HTTPS and manifest | Root app opens over HTTPS; manifest loads; name, icons, scope, start URL and standalone display correct. |
 | First visit/install | Fresh browser profile opens; in-page installation dialog appears; click Not now, reopen using header button. Native prompt only on supported browser; iOS manual flow works. |
 | Installed launch | Home screen/desktop icon opens Loan Ledger; standalone window; install button hidden. |
-| Offline | Visit while online; wait for Available offline. Create synthetic loan, disable network, close/reopen or reload app, view loan and save another synthetic payment. Restore network. |
-| Data and privacy | Records are unchanged across reload/restart in same profile; verify cache contains only shell files, never exported loans. Export CSV and restore in test profile. |
+| Offline | Visit while online; wait for Available offline. Create synthetic loan, disable network, reload same signed-in tab, view authorized cached loan; saving must be blocked. Sign out and confirm protected data is hidden. Restore network. |
+| Data and privacy | Once signed in online, authorized server records persist across devices as permitted; verify cache contains only shell files, never exported loans. Export CSV and restore in test profile. |
 | Update | Deploy a new version, return to first open app online, observe update-ready status; finish edits, close all Loan Ledger windows, reopen; new version loads with records retained. |
 | Rollback | In staging restore compatible previous build; close all windows/reopen, confirm correct version and data retained. Never blindly roll back an incompatible storage schema. |
 | Mobile & accessibility | Verify touch targets, keyboard focus, dismissal with Escape, small viewport, installed app layout. |
@@ -52,7 +54,7 @@ npm install --no-save --package-lock=false playwright
 npx playwright install chromium
 node tests/pwa.e2e.cjs
 ```
-Or set CHROMIUM_PATH to an existing supported Chromium binary. Test is designed to cover mobile install help, offline reload, local loan persistence and a waiting worker upgrade; it does not prove native OS installation on every platform.
+Or set CHROMIUM_PATH to an existing supported Chromium binary. Test is designed to cover mobile install help, offline authenticated snapshot and logout and a waiting worker upgrade; it does not prove native OS installation on every platform.
 
 ## Definitions of done
 A passing static test suite is not sufficient to certify installation across devices. Complete browser/device matrix, offline/recovery, compatible update/rollback and the remaining LL-11 acceptance criteria before closing the overall hardening item.
