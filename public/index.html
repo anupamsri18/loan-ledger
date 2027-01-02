@@ -4,10 +4,20 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Loan Ledger</title>
+<meta name="theme-color" content="#315efb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-<header><div class="header-inner"><h1>Loan Ledger</h1><p>Local loan &amp; interest tracker</p></div></header>
+<header><div class="header-inner">
+  <div class="header-title"><div><h1>Loan Ledger</h1><p>Local loan &amp; interest tracker</p></div>
+  <button id="install-app" class="install-app" type="button">Install app</button></div>
+  <p id="pwa-status" role="status" hidden></p>
+</div></header>
 <main>
 
 
@@ -159,6 +169,17 @@
 </div>
 
 
+<dialog id="install-dialog" class="install-dialog" aria-labelledby="install-title" aria-describedby="install-instructions">
+  <img src="./icon-192.png" alt="" width="56" height="56" class="install-icon">
+  <h2 id="install-title">Install Loan Ledger</h2>
+  <p id="install-instructions"></p>
+  <p class="install-note">Your saved loans stay in this browser/device. Export backups regularly.</p>
+  <div class="form-actions">
+    <button id="install-confirm" class="calculate-btn" type="button">Install app</button>
+    <button id="install-dismiss" class="cancel-btn" type="button">Not now</button>
+  </div>
+</dialog>
 <script src="./app.js"></script>
+<script src="./pwa.js"></script>
 </body>
 </html>
