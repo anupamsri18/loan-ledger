@@ -27,8 +27,29 @@ jobs:
         with:
           node-version: '22'
       - name: Validate JavaScript syntax
-        run: node --check public/app.js && node --check public/pwa.js && node --check public/sw.js
+        run: node --check public/auth.js && node --check public/app.js && node --check public/pwa.js && node --check public/sw.js
       - name: Run regression tests
-        run: node --test tests/smoke.test.cjs
+        run: node --test tests/*.test.cjs
       - name: Generate versioned PWA shell
-        run: node prepare-pwa.cjs
+        run: node configure-auth.cjs && node prepare-pwa.cjs
+  postgres-rbac:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: ledger
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ledger"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Apply migration and test actual PostgreSQL permissions
+        run: |
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d ledger -v ON_ERROR_STOP=1 < supabase/test-bootstrap.sql
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d ledger -v ON_ERROR_STOP=1 < supabase/migrations/202701020001_auth_rbac.sql
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -d ledger -v ON_ERROR_STOP=1 < supabase/rbac-tests.sql
