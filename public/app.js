@@ -9,12 +9,18 @@
 
   // Format Helpers
   const formatCurrency = (num) => '₹' + parseFloat(num).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const DAY_MS = 86400000;
+  // Treat date inputs as calendar dates, not instants or local-midnight timestamps.
+  const calendarDate = (value) => new Date(value + 'T00:00:00Z');
   const formatShortDate = (dateString) => {
     if (!dateString) return '';
-    const d = new Date(dateString);
-    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+    const d = calendarDate(dateString);
+    return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
   };
-  const getTodayInputStr = () => new Date().toISOString().split('T')[0];
+  const getTodayInputStr = () => {
+    const d = new Date();
+    return `${String(d.getFullYear()).padStart(4, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
 
 
   // Set default start date to today
@@ -30,48 +36,62 @@
 
 
   // --- Core Math Logic (Reducing Balance) ---
-  function getLoanSummary(record) {
+  // Each anniversary is anchored to the ORIGINAL loan start day.
+  // Jan 31 -> Feb 28/29 -> Mar 31 (no permanent February drift).
+  function monthAnniversary(start, offset) {
+      const date = new Date(start.getTime());
+      date.setUTCDate(1);
+      date.setUTCMonth(date.getUTCMonth() + offset);
+      const monthEnd = new Date(date.getTime());
+      monthEnd.setUTCMonth(monthEnd.getUTCMonth() + 1, 0);
+      date.setUTCDate(Math.min(start.getUTCDate(), monthEnd.getUTCDate()));
+      return date;
+  }
+
+  // Cumulative calendar-month units since origination. Partial periods use
+  // elapsed days / actual days between the surrounding anniversaries.
+  // Subtracting two cumulative values preserves the same billing cycle
+  // across payments, including mid-cycle principal reductions.
+  function calendarMonthsElapsed(start, end) {
+      if (end <= start) return 0;
+      let whole = (end.getUTCFullYear() - start.getUTCFullYear()) * 12
+                + end.getUTCMonth() - start.getUTCMonth();
+      let previous = monthAnniversary(start, whole);
+      if (previous > end) previous = monthAnniversary(start, --whole);
+      const next = monthAnniversary(start, whole + 1);
+      return whole + (end - previous) / (next - previous);
+  }
+
+  function getLoanSummary(record, asOfDate = getTodayInputStr()) {
       let accrued = 0;
       let currentPrin = parseFloat(record.amount);
-      let lastDate = new Date(record.startDate);
-      let today = new Date();
+      const start = calendarDate(record.startDate);
+      const cutoff = calendarDate(asOfDate);
+      const today = cutoff < start ? start : cutoff;
+      let lastDate = start;
       let totalIntPaid = 0;
-      
-      // Prevent calculation from breaking if start date is in the future
-      if(today < lastDate) today = lastDate; 
+      const timeFactor = (from, to) => record.rateType === 'month'
+          ? calendarMonthsElapsed(start, to) - calendarMonthsElapsed(start, from)
+          : (to - from) / DAY_MS / 365;
 
-
-      let payments = [...(record.payments || [])].sort((a,b) => new Date(a.date) - new Date(b.date));
-
-
-      payments.forEach(p => {
-          let pDate = new Date(p.date);
-          if (pDate >= lastDate) {
-              let daysDiff = Math.max(0, Math.ceil((pDate - lastDate) / (1000 * 60 * 60 * 24)));
-              let timeFactor = record.rateType === 'month' ? (daysDiff / 30) : (daysDiff / 365);
-              accrued += (currentPrin * record.rate * timeFactor) / 100;
-              lastDate = pDate;
-          }
+      const payments = [...(record.payments || [])].sort((a,b) => a.date.localeCompare(b.date));
+      for (const p of payments) {
+          const pDate = calendarDate(p.date);
+          // Exclude payments outside the loan's history as of the selected date.
+          if (!Number.isFinite(pDate.getTime()) || pDate < start || pDate > cutoff) continue;
+          if (currentPrin > 0) accrued += currentPrin * record.rate * timeFactor(lastDate, pDate) / 100;
+          lastDate = pDate;
           totalIntPaid += parseFloat(p.interestPaid || 0);
           currentPrin -= parseFloat(p.principalPaid || 0);
-      });
-
-
-      // Accrued from last payment up to today
-      if (currentPrin > 0) {
-          let daysDiffEnd = Math.max(0, Math.ceil((today - lastDate) / (1000 * 60 * 60 * 24)));
-          let timeFactorEnd = record.rateType === 'month' ? (daysDiffEnd / 30) : (daysDiffEnd / 365);
-          accrued += (currentPrin * record.rate * timeFactorEnd) / 100;
       }
 
+      if (currentPrin > 0) accrued += currentPrin * record.rate * timeFactor(lastDate, today) / 100;
 
-      let intDue = accrued - totalIntPaid;
-      
       return {
           currentPrincipal: currentPrin,
           totalInterestAccrued: accrued,
           totalInterestPaid: totalIntPaid,
-          interestDue: intDue
+          interestDue: accrued - totalIntPaid
       };
   }
 
@@ -225,6 +245,8 @@
         return alert("Payment date cannot be before the loan start date (" + formatShortDate(history[index].startDate) + ")");
     }
 
+
+    if (pDate > getTodayInputStr()) return alert("Payment date cannot be in the future.");
 
     if (!history[index].payments) history[index].payments = [];
     
