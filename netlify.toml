@@ -1,5 +1,5 @@
 [build]
-  command = "node --check public/app.js && node --test tests/smoke.test.cjs"
+  command = "node --check public/app.js && node --check public/pwa.js && node --check public/sw.js && node --test tests/smoke.test.cjs && node prepare-pwa.cjs"
   publish = "public"
 
 [build.environment]
@@ -12,3 +12,25 @@
     X-Frame-Options = "DENY"
     Referrer-Policy = "no-referrer"
     Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+
+# Revalidate the worker and entry point so new releases are discovered.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Cache-Control = "no-cache"
+    Content-Type = "application/manifest+json"
