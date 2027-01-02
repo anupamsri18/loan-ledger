@@ -2,15 +2,31 @@ name: Static app checks
 on:
   push:
   pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: static-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        timezone: [UTC, Asia/Kolkata, America/New_York]
+    env:
+      TZ: ${{ matrix.timezone }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check public/app.js
-      - run: node --test tests/smoke.test.cjs
+      - name: Validate JavaScript syntax
+        run: node --check public/app.js
+      - name: Run regression tests
+        run: node --test tests/smoke.test.cjs
