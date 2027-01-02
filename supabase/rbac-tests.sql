@@ -28,13 +28,14 @@ begin
  r:=public.ll_snapshot();
  if jsonb_array_length(r->'loans')<>1 or r->'loans'->0->>'id'<>'LLTEST_AB' then raise exception 'Borrower isolation failed'; end if;
  begin perform public.ll_apply((r->>'revision')::bigint,'{}'); raise exception 'Borrower write permitted'; exception when insufficient_privilege then null; end;
+ begin perform public.ll_apply((r->>'revision')::bigint,'{"payments":[{"id":"LLTEST_FORBIDDEN","loanId":"LLTEST_BA","date":"2025-01-02","principalPaid":1,"interestPaid":0,"note":""}]}'); raise exception 'Unrelated borrower repayment permitted'; exception when insufficient_privilege then null; end;
  begin perform public.ll_admin_assign('00000000-0000-4000-8000-000000000003',true,'LLTEST_B',array['admin']::public.ll_role[]); raise exception 'Self-promotion permitted'; exception when insufficient_privilege then null; end;
  perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
  r:=public.ll_snapshot();
  if jsonb_array_length(r->'loans')<>3 then raise exception 'Dual roles failed'; end if;
- begin perform public.ll_apply((r->>'revision')::bigint,'{"payments":[{"id":"LLTEST_FORBIDDEN","loanId":"LLTEST_BA","date":"2025-01-02","principalPaid":1,"interestPaid":0,"note":""}]}'); raise exception 'Unauthorized repayment permitted'; exception when insufficient_privilege then null; end;
+ r:=public.ll_apply((r->>'revision')::bigint,'{"payments":[{"id":"LLTEST_BORROWER_P","loanId":"LLTEST_BA","date":"2025-01-02","principalPaid":50,"interestPaid":0,"note":"Borrower repayment"}]}');
  r:=public.ll_apply((r->>'revision')::bigint,'{"payments":[{"id":"LLTEST_P","loanId":"LLTEST_AB","date":"2025-01-02","principalPaid":100,"interestPaid":0,"note":""}]}');
- if jsonb_array_length(r->'payments')<>1 then raise exception 'Own repayment failed'; end if;
+ if jsonb_array_length(r->'payments')<>2 then raise exception 'Borrower/lender repayments failed'; end if;
  begin perform public.ll_apply((r->>'revision')::bigint-1,'{}'); raise exception 'Stale mutation permitted'; exception when serialization_failure then null; end;
  perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
  perform public.ll_admin_assign('00000000-0000-4000-8000-000000000003',false,'LLTEST_B',array[]::public.ll_role[]);
