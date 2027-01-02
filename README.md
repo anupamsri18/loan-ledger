@@ -4,7 +4,7 @@ Mobile-friendly, local loan and interest management application. This repository
 
 ## Stack
 
-HTML5, CSS3, Vanilla JavaScript, browser LocalStorage. No runtime dependencies, backend, credentials or third-party services required. CI and the Netlify build gate use Node.js 22.
+HTML5, CSS3, Vanilla JavaScript, browser IndexedDB. No runtime dependencies, backend, credentials or third-party services required. CI and the Netlify build gate use Node.js 22.
 
 ## Run locally
 
@@ -45,7 +45,8 @@ This configuration does not change existing hosting visibility, guarantee deploy
 
 ## Current features
 
-- Borrower and mobile details, unique display loan number
+- Shared people directory: each person can lend and borrow, including reciprocal loans
+- Explicit lender and borrower per loan, unique display loan number, independent outstanding balances
 - Monthly or annual reducing balance simple interest
 - Loan start date and payment dates
 - Principal and interest repayments and transaction ledger
@@ -59,12 +60,13 @@ This configuration does not change existing hosting visibility, guarantee deploy
 - [Low-Level Design](docs/LLD.md)
 - [Prioritized action plan and release milestones](docs/ACTION_PLAN.md)
 - [PWA installation and verification guide](docs/PWA.md)
+- [Person relationships, IndexedDB schema and verification](docs/RELATIONSHIPS.md)
 
-P0 before real-financial-data launch: correct date and money arithmetic, reject invalid/overpaid or future payments, safely render user/imported data (stored XSS prevention), validate backup imports, replace LocalStorage with transactional IndexedDB, introduce immutable ledger and idempotency, data migration and backup/recovery, PWA offline support and end-to-end tests. These are not implemented in the baseline. Existing financial edits/deletes can rewrite history. The source must not be advertised as secure, production-ready or fully offline installable.
+P0 before real-financial-data launch: correct date and money arithmetic, reject invalid/overpaid or future payments, safely render user/imported data (stored XSS prevention), validate backup imports, introduce immutable ledger and idempotency, data migration and backup/recovery, PWA offline support and end-to-end tests. Transactional IndexedDB, relationship validation and migration, and PWA shell support are implemented; remaining hardening and browser verification are still required. Existing financial edits/deletes can rewrite history. The source must not be advertised as secure, production-ready or fully offline installable.
 
 ## Data safety
 
-Data stays in browser LocalStorage for that origin. Switching from a local file to a hosted URL does not automatically migrate it. Export backup from old app, use a synthetic/test import first, and verify all amounts independently. Browser storage can be cleared or lost. Do not commit borrower records or backups into GitHub. Do not use real borrower data in the beta.
+Data stays in browser IndexedDB for that origin. The previous same-origin LocalStorage history is migrated once and retained unchanged; unknown lenders must be assigned explicitly. Export a v2 backup before changes or clearing browser data. Switching from a local file to a hosted URL does not automatically migrate it. Export backup from old app, use a synthetic/test import first, and verify all amounts independently. Browser storage can be cleared or lost. Do not commit borrower records or backups into GitHub. Do not use real borrower data in the beta.
 
 ## Checks
 
@@ -73,4 +75,4 @@ node --check public/app.js
 node --test tests/smoke.test.cjs
 ```
 
-Tests cover static packaging, calendar-month interest and repayments, annual rates, and date edge cases, not the full release criteria. GitHub Actions runs them on pushes and PRs, and Netlify runs them before publishing.
+Tests cover static packaging, calendar-month interest and repayments, annual rates, date edge cases, reciprocal loan relationships, migration conversion and backup round trips, not the full release criteria. GitHub Actions runs them on pushes and PRs, and Netlify runs them before publishing.
