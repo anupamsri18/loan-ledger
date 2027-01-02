@@ -579,7 +579,6 @@ function showAuthMode(mode){
 }
 function setPasswordVisibility(visible){
  el('auth-password').type=visible?'text':'password';
- el('auth-password-toggle').textContent=visible?'Hide':'Show';
  el('auth-password-toggle').setAttribute('aria-label',(visible?'Hide':'Show')+' password');
  el('auth-password-toggle').setAttribute('aria-pressed',String(visible));
 }

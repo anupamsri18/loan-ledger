@@ -98,7 +98,10 @@ button:disabled{opacity:.6;cursor:not-allowed}
 .auth-card .form-group{margin:12px 0}
 .auth-password-control{display:flex;align-items:stretch;gap:8px}
 .auth-password-control input{flex:1;width:auto;min-width:0}
-.auth-password-control button{min-width:68px;min-height:46px;padding:10px 12px}
+.auth-password-control button{display:grid;place-items:center;width:46px;min-width:46px;min-height:46px;padding:0}
+.auth-eye-icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.auth-eye-slash{display:none}
+#auth-password-toggle[aria-pressed="true"] .auth-eye-slash{display:block}
 .auth-links,.account-row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:12px}
 .auth-links button{flex:1}
 #admin-users{display:grid;gap:10px;margin:12px 0}
