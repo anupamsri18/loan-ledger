@@ -18,7 +18,7 @@ Open http://localhost:8080. Use synthetic records for testing.
 
 ## Deploy to Netlify
 
-1. Create a private GitHub repository named `loan-ledger` and push the project.
+1. Use the existing GitHub repository (or fork it for a separate deployment). Never commit borrower records or backups.
 2. In Netlify, import the Git repository and choose the `main` branch.
 3. Leave build command empty, set publish directory to `public` (also specified in netlify.toml), and deploy.
 4. Verify HTTPS, create a sample loan and payment, export CSV, and restore in a fresh browser profile. Use synthetic data only until production hardening is complete.
@@ -38,6 +38,7 @@ Alternative hosts: any HTTPS static host that serves the contents of `public/` a
 
 - [High-Level Design](docs/HLD.md)
 - [Low-Level Design](docs/LLD.md)
+- [Prioritized action plan and release milestones](docs/ACTION_PLAN.md)
 
 P0 before real-financial-data launch: correct date and money arithmetic, reject invalid/overpaid or future payments, safely render user/imported data (stored XSS prevention), validate backup imports, replace LocalStorage with transactional IndexedDB, introduce immutable ledger and idempotency, data migration and backup/recovery, PWA offline support and end-to-end tests. These are not implemented in the baseline. Existing financial edits/deletes can rewrite history. The source must not be advertised as secure, production-ready or fully offline installable.
 
