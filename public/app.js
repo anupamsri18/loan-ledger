@@ -575,6 +575,13 @@ function showAuthMode(mode){
  el('auth-password').minLength=mode==='login'?1:12;
  el('auth-signup').textContent=mode==='login'?'Create account':'Back to sign in';el('auth-forgot').hidden=mode!=='login';
  el('auth-password').value='';
+ setPasswordVisibility(false);
+}
+function setPasswordVisibility(visible){
+ el('auth-password').type=visible?'text':'password';
+ el('auth-password-toggle').textContent=visible?'Hide':'Show';
+ el('auth-password-toggle').setAttribute('aria-label',(visible?'Hide':'Show')+' password');
+ el('auth-password-toggle').setAttribute('aria-pressed',String(visible));
 }
 async function submitAuth(event){
  event.preventDefault();const email=el('auth-email').value.trim(),password=el('auth-password').value;
@@ -585,7 +592,7 @@ async function submitAuth(event){
   else if(authMode==='reset'){await auth().reset(recoveryToken,password);recoveryToken=null;showAuthMode('login');el('auth-status').textContent='Password updated. Sign in again.';}
   else {await auth().login(email,password);await loadCloud();}
  }catch(e){el('auth-status').textContent=e.message||'Authentication failed.';}
- finally{el('auth-password').value='';el('auth-submit').disabled=!auth().configured;}
+ finally{el('auth-password').value='';setPasswordVisibility(false);el('auth-submit').disabled=!auth().configured;}
 }
 async function signOut(){
  clearLedger();el('auth-panel').hidden=false;showAuthMode('login');el('auth-status').textContent='Signed out.';await auth().logout();
@@ -626,6 +633,7 @@ async function initialize(){
  const configured=auth().configured;
  for(const id of ['auth-submit','auth-signup','auth-forgot'])el(id).disabled=!configured;
  el('auth-form').addEventListener('submit',submitAuth);
+ el('auth-password-toggle').addEventListener('click',()=>setPasswordVisibility(el('auth-password').type==='password'));
  el('auth-signup').addEventListener('click',()=>showAuthMode(authMode==='login'?'signup':'login'));
  el('auth-forgot').addEventListener('click',()=>showAuthMode('recover'));
  el('auth-logout').addEventListener('click',signOut);el('auth-refresh').addEventListener('click',refresh);
