@@ -14,25 +14,47 @@
 </head>
 <body>
 <header><div class="header-inner">
-  <div class="header-title"><div><h1>Loan Ledger</h1><p>Local loan &amp; interest tracker</p></div>
+  <div class="header-title"><div><h1>Loan Ledger</h1><p>Loan &amp; interest tracker</p></div>
   <button id="install-app" class="install-app" type="button">Install app</button></div>
   <p id="pwa-status" role="status" hidden></p>
 </div></header>
 <main>
+<section id="auth-panel" class="app-container auth-card" aria-labelledby="auth-title">
+  <h2 id="auth-title">Sign in to Loan Ledger</h2>
+  <p id="auth-status" role="status">Connecting to authentication…</p>
+  <form id="auth-form">
+    <div class="form-group"><label for="auth-email">Email</label><input id="auth-email" type="email" autocomplete="email" required></div>
+    <div class="form-group"><label for="auth-password">Password</label><input id="auth-password" type="password" autocomplete="current-password" minlength="12" required></div>
+    <button id="auth-submit" type="submit" class="calculate-btn" disabled>Sign in</button>
+  </form>
+  <div class="auth-links"><button id="auth-signup" type="button" class="btn-import" disabled>Create account</button><button id="auth-forgot" type="button" class="btn-import" disabled>Forgot password?</button></div>
+  <p class="muted">New accounts require administrator approval. Never share your password.</p>
+</section>
+<section id="account-panel" class="app-container" hidden>
+  <div class="account-row"><div><strong id="account-email"></strong><p id="account-roles" class="muted"></p></div><button id="auth-logout" type="button" class="btn-delete">Sign out</button></div>
+  <p id="account-status" role="status"></p>
+  <button id="auth-refresh" type="button" class="btn-import">Refresh access</button>
+  <button id="legacy-copy" type="button" class="btn-import" hidden>Import saved local records</button>
+  <button id="legacy-export" type="button" class="btn-import" hidden>Export saved local records</button>
+  <div id="admin-panel" hidden><h3>User management</h3><p class="muted">Approve accounts, link people and assign roles. Admins cannot edit their own roles.</p><div id="admin-users"></div><button id="admin-refresh" type="button" class="btn-import">Refresh users</button></div>
+</section>
+<div id="ledger-panel" hidden>
 <div id="storage-status" class="storage-ok" role="status">Opening local database…</div>
-<section class="app-container" aria-labelledby="people-title">
+<section id="people-panel" class="app-container" aria-labelledby="people-title">
   <h2 id="people-title">People directory</h2>
   <p class="muted">Add a person once, then select them as a lender or borrower on any loan.</p>
+  <div id="person-form">
   <div class="form-grid">
     <div class="form-group"><label for="person-name">Person name</label><input id="person-name" placeholder="Full name" maxlength="200"></div>
     <div class="form-group"><label for="person-mobile">Mobile (optional)</label><input id="person-mobile" type="tel" inputmode="tel" maxlength="10" placeholder="10-digit number"></div>
   </div>
   <div class="form-actions"><button id="person-save" class="calculate-btn" type="button" onclick="savePerson()" disabled>Add person</button><button id="person-cancel" type="button" class="cancel-btn" onclick="cancelPersonEdit()" hidden>Cancel</button></div>
+  </div>
   <div id="people-list" class="people-list"></div>
 </section>
 
 
-<div class="app-container">
+<div id="loan-form" class="app-container">
   <h2>Loan Details</h2>
   
   <div id="edit-banner">Editing Details for <span id="editing-loan-id"></span></div>
@@ -105,6 +127,7 @@
 </div>
 
 
+</div>
 </main>
 
 <!-- Add Payment Modal -->
@@ -185,12 +208,14 @@
   <img src="./icon-192.png" alt="" width="56" height="56" class="install-icon">
   <h2 id="install-title">Install Loan Ledger</h2>
   <p id="install-instructions"></p>
-  <p class="install-note">Your saved loans stay in this browser/device (IndexedDB). Export backups regularly.</p>
+  <p class="install-note">Sign in to synchronize authorized loan records. Recently viewed records may be available offline for a limited time in this tab.</p>
   <div class="form-actions">
     <button id="install-confirm" class="calculate-btn" type="button">Install app</button>
     <button id="install-dismiss" class="cancel-btn" type="button">Not now</button>
   </div>
 </dialog>
+<script src="./auth-config.js"></script>
+<script src="./auth.js"></script>
 <script src="./app.js"></script>
 <script src="./pwa.js"></script>
 </body>
