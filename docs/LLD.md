@@ -1,6 +1,8 @@
 # Loan Ledger — Low-Level Design (LLD)
 **Version:** 1.0 | **Status:** Proposed MVP design | **Date:** 24 December 2026
 
+> **Implementation update:** [RELATIONSHIPS.md](RELATIONSHIPS.md) is the authoritative current IndexedDB schema and migration guide. The event-ledger and paise-based design below describes planned hardening, not the currently deployed storage format.
+
 ## 1. Implementation architecture
 
 Use existing HTML/CSS/Vanilla JS with ES modules and no runtime UI framework. Keep domain calculation independent of DOM/browser state; application services perform validation and orchestrate persistence; repositories provide async storage operations. Use integer paise for stored money, basis points for percentage (1 bps = 0.01 percentage points), deterministic day-based accrual, immutable events. Use pure functions and injected as-of dates. All dates are local calendar-date strings YYYY-MM-DD, converted to UTC *day numbers* for arithmetic (not timestamps). createdAt uses UTC ISO instant. INR only for MVP.
@@ -15,9 +17,9 @@ loan-ledger/
   src/
     app.js
     ui/{dashboard,loan-form,loan-list,ledger,payment-modal,backup}.js
-    application/{borrower-service,loan-service,payment-service,report-service,backup-service}.js
+    application/{person-service,loan-service,payment-service,report-service,backup-service}.js
     domain/{money,calendar,interest-engine,ledger,validation,errors}.js
-    data/{db,borrower-repository,loan-repository,event-repository,meta-repository,migrations}.js
+    data/{db,person-repository,loan-repository,event-repository,meta-repository,migrations}.js
     infra/{legacy-import,csv,json-backup,diagnostics}.js
   tests/{unit,integration,e2e,fixtures}/
 ```
@@ -28,8 +30,8 @@ IDs are crypto.randomUUID() on supported secure contexts. Human-friendly loanNum
 
 | Store | Primary key | Fields (representative) | Indexes |
 |---|---|---|---|
-| borrowers | id | name, normalizedName, mobile, purpose/notes (optional), createdAt, updatedAt, archivedAt | normalizedName, mobile (non-unique) |
-| loans | id | borrowerId, loanNumber, purpose, principalPaise, rateBps, ratePeriod MONTH/YEAR, startDate, dueDate nullable, dayBasis, calcVersion, currency INR, status, version, createdAt, updatedAt | borrowerId, unique loanNumber, status, dueDate, updatedAt |
+| persons | id | name, normalizedName, mobile, purpose/notes (optional), createdAt, updatedAt, archivedAt | normalizedName, mobile (non-unique) |
+| loans | id | lenderId, borrowerId, loanNumber, purpose, principalPaise, rateBps, ratePeriod MONTH/YEAR, startDate, dueDate nullable, dayBasis, calcVersion, currency INR, status, version, createdAt, updatedAt | lenderId, borrowerId, unique loanNumber, status, dueDate, updatedAt |
 | events | id | loanId, type, effectiveDate, sequence, principalPaise, interestPaise, note, reversalOf nullable, rateBps/newPeriod if RATE_CHANGE, createdAt, idempotencyKey | [loanId,effectiveDate,sequence], unique [loanId,idempotencyKey], reversalOf |
 | meta | key | schemaVersion, nextLoanNumber, backup timestamp, installId, migrated-source fingerprint | key |
 | summaries (optional derived cache) | loanId | loanVersion, asOfDate, principal, accrued, paid, due, credit | updatedAt |
@@ -38,7 +40,8 @@ Disbursement uses the original loan principal and terms exactly once (loan row a
 
 ```mermaid
 erDiagram
-  BORROWER ||--o{ LOAN : owns
+  PERSON ||--o{ LOAN : lends
+  PERSON ||--o{ LOAN : borrows
   LOAN ||--o{ EVENT : records
   LOAN ||--o| SUMMARY : derives
 ```
@@ -79,7 +82,7 @@ Reversal is a compensating audited event effective on the original event date fo
 ## 4. Application service interfaces
 
 ```text
-BorrowerService.create({name,mobile?,notes?}) -> Borrower
+PersonService.create({name,mobile?,notes?}) -> Person
 LoanService.create({borrowerId,amountPaise,rateBps,ratePeriod,startDate,dueDate?,purpose?}, requestId) -> Loan
 LoanService.updateMetadata(loanId, patch, expectedVersion) -> Loan
 LoanService.summary(loanId, asOfDate) -> LoanSummary
@@ -132,7 +135,7 @@ Duplicate request with same payload returns prior receipt; reused key with diffe
 
 ## 7. Backup and migration
 
-Canonical JSON envelope {format, schemaVersion, exportedAt, appVersion, payload:{borrowers,loans,events,meta}, checksum}. Checksum over canonical serialized payload using SHA-256 only detects accidental corruption; encrypted backup option uses reviewed Web Crypto authenticated encryption with random salt/IV and passphrase-derived key; no promise of recovery without passphrase. CSV is a reporting format, quote cells, escape spreadsheet formulas and use a proper parser for legacy CSV. Never execute imported code or render raw HTML. Limit file size/count, validate types, ranges, referential integrity, unique IDs, policy and all ledger histories before any commit. Preview duplicates and conflicts; merge by UUID, do not overwrite money records silently, and offer explicit review/skip. Replace only after explicit confirmation, pre-import backup and atomic transaction. A quota failure aborts import.
+Canonical JSON envelope {format, schemaVersion, exportedAt, appVersion, payload:{persons,loans,events,meta}, checksum}. Checksum over canonical serialized payload using SHA-256 only detects accidental corruption; encrypted backup option uses reviewed Web Crypto authenticated encryption with random salt/IV and passphrase-derived key; no promise of recovery without passphrase. CSV is a reporting format, quote cells, escape spreadsheet formulas and use a proper parser for legacy CSV. Never execute imported code or render raw HTML. Limit file size/count, validate types, ranges, referential integrity, unique IDs, policy and all ledger histories before any commit. Preview duplicates and conflicts; merge by UUID, do not overwrite money records silently, and offer explicit review/skip. Replace only after explicit confirmation, pre-import backup and atomic transaction. A quota failure aborts import.
 
 Legacy migration: read old loanTrackerHistoryUI and loanTrackerCounter from the same origin if available; otherwise guide user to export previous app CSV containing APP_BACKUP_DATA and import it. Decode JSON with strict schema; map old numeric IDs to new UUIDs with deterministic stored legacy mapping, avoid merging unrelated same-number loans, validate phone/name and amounts, preserve raw legacy backup, translate payments to events, lock agreed legacy rate/day-count basis. If encountering old loanLedger_v1 calculator-only records, show a separate conversion preview because those records have different duration/compound semantics. Do not treat compound data as simple interest. Mark invalid or ambiguous rows for review; no silent acceptance or loss. Reconcile totals and count with old app at agreed as-of date. Commit new stores and migration marker atomically; retain source untouched until verified. Existing file:// and hosted origins cannot generally access each other's storage.
 
