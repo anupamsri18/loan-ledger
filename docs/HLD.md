@@ -1,4 +1,6 @@
 # Loan Ledger — High-Level Design (HLD)
+
+> **Feature 03 update:** [AUTH.md](AUTH.md) specifies the implemented Supabase Auth, PostgreSQL schema, server-enforced RBAC, migration, offline-cache and verification policy. It supersedes local-only architecture/storage assumptions below.
 **Version:** 1.0 | **Status:** Proposed architecture | **Date:** 24 December 2026
 
 > **Relationship feature update:** one shared person entity, with distinct lender and borrower references per loan. A person can hold either or both roles. See [implemented IndexedDB schema and ER diagram](RELATIONSHIPS.md); planned hardening remains open.

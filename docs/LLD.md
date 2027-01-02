@@ -1,4 +1,6 @@
 # Loan Ledger — Low-Level Design (LLD)
+
+> **Feature 03 update:** [AUTH.md](AUTH.md) specifies the implemented Supabase Auth, PostgreSQL schema, server-enforced RBAC, migration, offline-cache and verification policy. It supersedes local-only architecture/storage assumptions below.
 **Version:** 1.0 | **Status:** Proposed MVP design | **Date:** 24 December 2026
 
 > **Implementation update:** [RELATIONSHIPS.md](RELATIONSHIPS.md) is the authoritative current IndexedDB schema and migration guide. The event-ledger and paise-based design below describes planned hardening, not the currently deployed storage format.
