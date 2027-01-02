@@ -18,7 +18,7 @@ Open http://localhost:8080. Use synthetic records for testing.
 
 ## CI/CD — GitHub Actions + Netlify
 
-The existing app is dependency-free and does not need bundling. Netlify runs the regression checks before publishing the static `public/` directory. GitHub Actions independently validates pushes and pull requests in UTC, Asia/Kolkata and America/New_York, with manual reruns available.
+The existing app is dependency-free and does not need bundling. Netlify runs the regression checks and generates the PWA shell release hash before publishing the static `public/` directory. GitHub Actions independently validates pushes and pull requests in UTC, Asia/Kolkata and America/New_York, with manual reruns available.
 
 ### Connect the existing site (one-time configuration)
 
@@ -38,7 +38,7 @@ The existing app is dependency-free and does not need bundling. Netlify runs the
 Local preflight (same command used by Netlify):
 
 ```sh
-node --check public/app.js && node --test tests/smoke.test.cjs
+node --check public/app.js && node --check public/pwa.js && node --check public/sw.js && node --test tests/smoke.test.cjs && node prepare-pwa.cjs
 ```
 
 This configuration does not change existing hosting visibility, guarantee deploy quotas, or certify the beta for real financial records.
@@ -50,6 +50,7 @@ This configuration does not change existing hosting visibility, guarantee deploy
 - Loan start date and payment dates
 - Principal and interest repayments and transaction ledger
 - Edit/delete, search, CSV export and import
+- Installable PWA with offline app shell and browser-specific install help
 - Browser-local storage; no cloud synchronization
 
 ## Architecture and MVP roadmap
@@ -57,6 +58,7 @@ This configuration does not change existing hosting visibility, guarantee deploy
 - [High-Level Design](docs/HLD.md)
 - [Low-Level Design](docs/LLD.md)
 - [Prioritized action plan and release milestones](docs/ACTION_PLAN.md)
+- [PWA installation and verification guide](docs/PWA.md)
 
 P0 before real-financial-data launch: correct date and money arithmetic, reject invalid/overpaid or future payments, safely render user/imported data (stored XSS prevention), validate backup imports, replace LocalStorage with transactional IndexedDB, introduce immutable ledger and idempotency, data migration and backup/recovery, PWA offline support and end-to-end tests. These are not implemented in the baseline. Existing financial edits/deletes can rewrite history. The source must not be advertised as secure, production-ready or fully offline installable.
 

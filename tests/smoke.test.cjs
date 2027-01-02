@@ -82,3 +82,42 @@ test('interest stops accruing when principal is paid in full', () => {
   near(result.currentPrincipal,0);
   near(result.interestDue,2000);
 });
+
+test('PWA manifest, icons and shell assets are valid and present', () => {
+  const dir = path.join(root,'public');
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir,'manifest.webmanifest'),'utf8'));
+  assert.equal(manifest.display,'standalone');
+  assert.equal(manifest.start_url,'./');
+  assert.equal(manifest.scope,'./');
+  const sw = fs.readFileSync(path.join(dir,'sw.js'),'utf8');
+  for (const file of ['index.html','styles.css','app.js','pwa.js','manifest.webmanifest','icon-192.png','icon-512.png','icon-180.png']) {
+    assert.ok(fs.statSync(path.join(dir,file)).size > 0);
+    assert.ok(sw.includes("'./"+file+"'"), 'precache '+file);
+  }
+  for (const icon of manifest.icons) {
+    const png = fs.readFileSync(path.join(dir,icon.src));
+    const [w,h] = icon.sizes.split('x').map(Number);
+    assert.equal(png.readUInt32BE(16),w);
+    assert.equal(png.readUInt32BE(20),h);
+  }
+  for (const id of ['install-app','install-dialog','install-confirm','install-dismiss','install-instructions','pwa-status']) {
+    assert.ok(html.includes('id="'+id+'"'),id);
+  }
+  assert.ok(html.includes('rel="manifest"'));
+});
+
+test('PWA release hash is reproducible and changes on application updates', () => {
+  const os = require('node:os');
+  const {execFileSync}=require('node:child_process');
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'loan-pwa-'));
+  try {
+    fs.cpSync(path.join(root,'public'),path.join(temp,'public'),{recursive:true});
+    fs.copyFileSync(path.join(root,'prepare-pwa.cjs'),path.join(temp,'prepare-pwa.cjs'));
+    const build=()=>execFileSync(process.execPath,[path.join(temp,'prepare-pwa.cjs')],{encoding:'utf8'}).trim();
+    const first=build();
+    assert.match(first,/PWA shell release: [0-9a-f]{20}/);
+    assert.equal(build(),first);
+    fs.appendFileSync(path.join(temp,'public','app.js'),'\n// release test\n');
+    assert.notEqual(build(),first);
+  } finally { fs.rmSync(temp,{recursive:true,force:true}); }
+});

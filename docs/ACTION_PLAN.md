@@ -110,3 +110,5 @@ Choose a modular monolith (proposed Python FastAPI or Node.js) and managed Postg
 **Next work:** LL-01 (policy ADR), LL-02/03 (domain engine and modularization), then LL-04/05. Do not enable production use with real financial records until the M3 gate is met.
 
 **Calendar calculation update:** Monthly calendar anniversaries (including month-end clamping and partial-cycle proration) are implemented in the beta and covered by regression tests. The yearly basis remains 365 days. LL-01 and LL-02 remain open for complete policy sign-off, integer monetary arithmetic and other acceptance criteria. Saved monthly loan summaries use the new calculation; review before settlement.
+
+**PWA update (LL-11 partial):** install manifest and icons, optional install dialog, offline shell service worker and build-generated release hashes implemented. See [PWA installation and verification guide](PWA.md). Full installed-device and recovery/upgrade matrix remains open; LocalStorage hardening is not complete.

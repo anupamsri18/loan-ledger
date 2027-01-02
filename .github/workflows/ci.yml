@@ -27,6 +27,8 @@ jobs:
         with:
           node-version: '22'
       - name: Validate JavaScript syntax
-        run: node --check public/app.js
+        run: node --check public/app.js && node --check public/pwa.js && node --check public/sw.js
       - name: Run regression tests
         run: node --test tests/smoke.test.cjs
+      - name: Generate versioned PWA shell
+        run: node prepare-pwa.cjs
