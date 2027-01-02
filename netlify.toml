@@ -1,5 +1,9 @@
 [build]
+  command = "node --check public/app.js && node --test tests/smoke.test.cjs"
   publish = "public"
+
+[build.environment]
+  NODE_VERSION = "22"
 
 [[headers]]
   for = "/*"

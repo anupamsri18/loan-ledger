@@ -4,7 +4,7 @@ Mobile-friendly, local loan and interest management application. This repository
 
 ## Stack
 
-HTML5, CSS3, Vanilla JavaScript, browser LocalStorage. No dependencies, build commands, backend, credentials or third-party services required.
+HTML5, CSS3, Vanilla JavaScript, browser LocalStorage. No runtime dependencies, backend, credentials or third-party services required. CI and the Netlify build gate use Node.js 22.
 
 ## Run locally
 
@@ -16,14 +16,32 @@ python -m http.server 8080 --directory public
 
 Open http://localhost:8080. Use synthetic records for testing.
 
-## Deploy to Netlify
+## CI/CD — GitHub Actions + Netlify
 
-1. Use the existing GitHub repository (or fork it for a separate deployment). Never commit borrower records or backups.
-2. In Netlify, import the Git repository and choose the `main` branch.
-3. Leave build command empty, set publish directory to `public` (also specified in netlify.toml), and deploy.
-4. Verify HTTPS, create a sample loan and payment, export CSV, and restore in a fresh browser profile. Use synthetic data only until production hardening is complete.
+The existing app is dependency-free and does not need bundling. Netlify runs the regression checks before publishing the static `public/` directory. GitHub Actions independently validates pushes and pull requests in UTC, Asia/Kolkata and America/New_York, with manual reruns available.
 
-Alternative hosts: any HTTPS static host that serves the contents of `public/` at its root. For a manual Netlify deploy, upload the `public/` folder, not the entire repository.
+### Connect the existing site (one-time configuration)
+
+1. In Netlify, select the existing Loan Ledger project, then Project configuration > Developer settings > Continuous deployment. Link `anupamsri18/loan-ledger` if not already linked, authorizing the Netlify GitHub app for this repo only.
+2. Configure production branch as `main`; use the repo root as base directory and keep builds active. The tracked `netlify.toml` sets Node.js 22, the mandatory syntax and regression test command, and the publish directory `public`.
+3. Enable Deploy Previews for pull requests if available on your project plan; do not enable automatic deployment of every feature branch unless needed. Verify site visibility independently (team-protected sites are not public).
+4. Trigger a deploy, then inspect the deploy log for passing tests and verify the production deployment references the expected commit. Use synthetic data only until full production hardening is complete.
+
+### Release flow
+
+- Feature branch -> pull request -> GitHub Actions (three timezones) + Netlify Deploy Preview when enabled.
+- Review CI, preview, and changes before merging. If repository settings permit, require pull requests and the three GitHub Actions checks on `main`.
+- Merge/push to `main` -> Netlify automatically checks out the commit, executes the same syntax and regression tests, and publishes `public/` only if the build succeeds.
+- A failing Netlify build must not replace the last successful deployment. Investigate logs, fix via PR, and deploy again. For rollback, use the previously successful deploy in Netlify, then reconcile the repository branch; review data/schema compatibility first.
+- No Netlify access token or build-hook secret is required in GitHub for this native Git integration. GitHub Actions does not itself invoke the Netlify deploy API; the Netlify build gate prevents publication of a commit that fails its local checks. GitHub branch protection is a separate setting.
+
+Local preflight (same command used by Netlify):
+
+```sh
+node --check public/app.js && node --test tests/smoke.test.cjs
+```
+
+This configuration does not change existing hosting visibility, guarantee deploy quotas, or certify the beta for real financial records.
 
 ## Current features
 
@@ -53,4 +71,4 @@ node --check public/app.js
 node --test tests/smoke.test.cjs
 ```
 
-The initial tests check static packaging and known simple-interest examples, not the full release criteria. GitHub Actions runs these checks on pushes and PRs.
+Tests cover static packaging, calendar-month interest and repayments, annual rates, and date edge cases, not the full release criteria. GitHub Actions runs them on pushes and PRs, and Netlify runs them before publishing.
