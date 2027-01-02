@@ -1,6 +1,8 @@
 # Loan Ledger — High-Level Design (HLD)
 **Version:** 1.0 | **Status:** Proposed architecture | **Date:** 24 December 2026
 
+> **Relationship feature update:** one shared person entity, with distinct lender and borrower references per loan. A person can hold either or both roles. See [implemented IndexedDB schema and ER diagram](RELATIONSHIPS.md); planned hardening remains open.
+
 ## 1. Executive summary and scope
 
 Loan Ledger is a mobile-first, offline-first, manual lending record keeper. Its initial audience is an individual or small business recording loans already made, interest accrual and repayments. MVP is not a payment processor, lending marketplace, underwriting engine, or credit bureau. It has no shared accounts or remote recovery by default. Public launch of a static PWA distributes software to independent users; each user's financial data stays in that browser profile/device unless they intentionally export it.
@@ -11,7 +13,7 @@ Baseline: the existing 857-line HTML/CSS/Vanilla JS Loan Manager and styled deri
 
 | Priority | Capability | Acceptance criterion |
 |---|---|---|
-| P0 | Borrower directory, multiple loans per borrower, purpose, optional mobile and notes | Unique IDs, duplicate warnings, searchable borrowers |
+| P0 | People directory, multiple loans per person in either role, purpose, optional mobile and notes | Unique IDs, duplicate warnings, searchable people |
 | P0 | Calendar start, optional due/end date, read-only elapsed/contract days | Start/end valid; ongoing loans accrue through selected as-of date |
 | P0 | Contract terms, monthly/yearly simple reducing-balance, explicit calculation policy | Clear rate basis, date rules and rounding; terms immutable after activity except effective-dated changes |
 | P0 | Payment entry, interest/principal split, receipts, transaction ledger | Atomic entry, idempotency, exact currency amounts, correction by reversal |
@@ -39,7 +41,7 @@ flowchart TD
   UI --> APP[Application use cases]
   APP --> D[Pure domain engine: money, dates, ledger, policies]
   APP --> R[Repository interfaces]
-  R --> IDB[(IndexedDB: borrowers, loans, events, metadata)]
+  R --> IDB[(IndexedDB: persons, loans, payments, meta)]
   PWA --> SW[Service worker + versioned Cache Storage]
   APP --> B[Backup / restore + export]
   B --> F[User-controlled backup file]
@@ -93,6 +95,6 @@ Use PostgreSQL transactions and tenant-scoped constraints; API authorization on 
 
 ## 8. Delivery and go/no-go
 
-Sprint 1: fix interest and date policy, data validation, immutable ledger, migration fixtures. Sprint 2: modular UI, IndexedDB, borrower model and dashboard, backup/restore. Sprint 3: PWA, reports, security hardening, accessibility, performance and browser tests. Sprint 4: beta with synthetic records and informed users; resolve defects, test recovery/upgrade, production rollout and feedback. Estimates depend on team and agreed scope.
+Sprint 1: fix interest and date policy, data validation, immutable ledger, migration fixtures. Sprint 2: modular UI, IndexedDB, person relationship model and dashboard, backup/restore. Sprint 3: PWA, reports, security hardening, accessibility, performance and browser tests. Sprint 4: beta with synthetic records and informed users; resolve defects, test recovery/upgrade, production rollout and feedback. Estimates depend on team and agreed scope.
 
 Go/no-go: no critical financial calculation, corruption, data loss, or XSS defect; all migration and recovery tests pass; clear backup warnings; verified deployment rollback; supported-device matrix passed; privacy disclosures approved. This is a proposed design, not an audit or evidence that the current HTML meets any target.

@@ -31,7 +31,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   // Only the app's root and explicitly listed static files are cached.
-  // Loan data stays in LocalStorage; never cache user records or arbitrary requests.
+  // Loan data stays in IndexedDB; never cache user records or arbitrary requests.
   const clean = new URL(url.pathname, url.origin).href;
   const key = request.mode === 'navigate' && (clean === HOME || clean === SHELL[1])
     ? HOME : (ALLOWED.has(url.href) ? url.href : null);

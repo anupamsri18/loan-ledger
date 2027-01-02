@@ -121,3 +121,62 @@ test('PWA release hash is reproducible and changes on application updates', () =
     assert.notEqual(build(),first);
   } finally { fs.rmSync(temp,{recursive:true,force:true}); }
 });
+
+function relationshipFixture(){
+  return {persons:[{id:'a',name:'Amit',mobile:'9000000001'},{id:'b',name:'Rahul',mobile:'9000000002'},{id:'c',name:'Neha',mobile:''}],
+    loans:[{id:'ab',loanNumber:'LN-1001',lenderId:'a',borrowerId:'b',amount:100000,rate:2,rateType:'month',startDate:'2026-01-01',createdAt:1},
+      {id:'bc',loanNumber:'LN-1002',lenderId:'b',borrowerId:'c',amount:50000,rate:1,rateType:'month',startDate:'2026-01-01',createdAt:2},
+      {id:'ba',loanNumber:'LN-1003',lenderId:'b',borrowerId:'a',amount:20000,rate:2,rateType:'month',startDate:'2026-01-01',createdAt:3}],
+    payments:[{id:'p1',loanId:'ab',date:'2026-02-01',principalPaid:10000,interestPaid:2000,note:'Test'}],meta:[]};
+}
+test('same person can be borrower and lender including reciprocal loans',()=>{
+  const data=relationshipFixture();
+  ctx.validateSnapshot(data);
+  const a=ctx.personSummary(data,'a','2026-03-01');
+  const b=ctx.personSummary(data,'b','2026-03-01');
+  assert.equal(a.lent,90000);assert.equal(a.borrowed,20000);
+  assert.equal(b.borrowed,90000);assert.equal(b.lent,70000);
+  assert.equal(b.lendingCount,2);assert.equal(b.borrowingCount,1);
+});
+test('self loans, missing parties and orphan payments are rejected',()=>{
+  const data=relationshipFixture();
+  assert.throws(()=>ctx.validateLoan(data,{...data.loans[0],borrowerId:'a'}),/different people/);
+  assert.throws(()=>ctx.validateLoan(data,{...data.loans[0],lenderId:'missing'}),/existing person/);
+  assert.throws(()=>ctx.validatePayment(data,{...data.payments[0],loanId:'missing'}),/Invalid payment/);
+});
+test('migration preserves prior loans and payments with explicitly unassigned lender',()=>{
+  const original=[{id:123,loanNumber:'LN-1001',name:'Rahul',mobile:'9000000002',amount:100000,rate:2,rateType:'month',startDate:'2026-01-01',payments:[{id:999,date:'2026-02-01',principalPaid:10000,interestPaid:2000,note:'paid'}]},
+    {id:124,loanNumber:'LN-1002',name:' Rahul ',mobile:'9000000002',amount:20000,rate:2,rateType:'month',startDate:'2026-01-01',payments:[]}];
+  const before=JSON.stringify(original);
+  let i=0;
+  const data=ctx.legacyToSnapshot(original,[],()=>`pid-${++i}`);
+  assert.equal(JSON.stringify(original),before);
+  assert.equal(data.persons.length,2);assert.equal(data.loans.length,2);
+  assert.equal(data.loans[0].lenderId,'legacy-lender-unassigned');
+  assert.equal(data.loans[0].borrowerId,data.loans[1].borrowerId);
+  assert.equal(data.payments[0].loanId,data.loans[0].id);
+  assert.equal(ctx.personSummary(data,data.loans[0].borrowerId,'2026-03-01').borrowed,110000);
+});
+test('versioned CSV backup restores both loan directions, payments and standalone people',()=>{
+  const data=relationshipFixture();
+  data.persons.push({id:'d',name:'=Test, "Quote"',mobile:''});
+  const parsed=ctx.decodeBackup(ctx.encodeBackup(data)).data;
+  assert.equal(JSON.stringify(parsed.persons),JSON.stringify(data.persons));
+  assert.equal(JSON.stringify(parsed.loans),JSON.stringify(data.loans));
+  assert.equal(JSON.stringify(parsed.payments),JSON.stringify(data.payments));
+  ctx.mergeSnapshots(data,parsed);
+  assert.equal(data.loans.length,3);
+  parsed.loans[0].amount=1000;
+  assert.throws(()=>ctx.mergeSnapshots(data,parsed),/conflict/);
+  assert.equal(data.loans[0].amount,100000);
+});
+test('legacy CSV payload and quoting remain readable',()=>{
+  const old={id:123,loanNumber:'LN-1001',name:'Rahul',mobile:'9000000002',amount:100000,rate:2,rateType:'month',startDate:'2026-01-01',payments:[]};
+  const csv='Loan ID,APP_BACKUP_DATA\nLN-1001,'+encodeURIComponent(JSON.stringify(old));
+  assert.equal(ctx.decodeBackup(csv).legacy[0].name,'Rahul');
+});
+test('loan counter respects migrated and imported loan numbers',()=>{
+  const data=relationshipFixture();data.meta.push({key:'counter',value:1050});
+  assert.equal(ctx.nextLoanNumber(data),'LN-1051');
+  assert.equal(ctx.nextLoanNumber(data),'LN-1052');
+});
